@@ -2,6 +2,8 @@
 
 App instalável (Android/Chrome) para o instrutor registrar a turma, as fotos, os operadores e as assinaturas em campo. Tudo é salvo no celular a cada passo e enviado ao Supabase quando há internet.
 
+Desde a versão 7, o **treinamento em andamento fica salvo na nuvem** com o login do instrutor: se o celular descarregar ou quebrar, ele entra em outro aparelho (celular, tablet ou computador) e continua de onde parou. Detalhes em [docs/SINCRONIZACAO.md](docs/SINCRONIZACAO.md).
+
 Desde a versão 6 há também:
 
 - **Agenda**: o administrador agenda cliente, data, horário, local e instrutor. O instrutor vê em "Agendados para você" na tela inicial e toca em **Iniciar treinamento**: a turma já abre com cliente, local, cidade, UF, e-mails, fabricantes e máquinas preenchidos (os operadores continuam sendo cadastrados em campo). Ao enviar, o agendamento vira "Realizado".
@@ -13,6 +15,7 @@ Desde a versão 6 há também:
 | Arquivo | O que é |
 |---|---|
 | `09_agenda_avisos_admin.sql` | Agenda, inscrições de aviso e funções do painel. Rodar uma vez no SQL Editor (pode repetir sem problema). |
+| `10_rascunhos_nuvem.sql` | **Versão 7.** Treinamentos em andamento na nuvem (continuar em outro aparelho), regras do Storage que travam arquivos de treinamento já enviado, e correções em `prova_assinar` e `agenda_vincular`. Rodar depois do 09, arquivo inteiro (pode repetir). |
 | `functions/enviar-push/index.ts` | Função que envia os avisos. Instalar em Edge Functions com o nome `enviar-push` e os segredos `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`. |
 | `testes/` | Testes automáticos do SQL e da função (não rodar no Supabase). |
 
@@ -27,6 +30,8 @@ A chave **privada** VAPID e a chave secreta do Supabase nunca vão para este rep
 | Agenda, avisos e service worker | jsdom + banco local simulado; notificação testada no código real do service worker | `npm run test:agenda` |
 | Painel admin | jsdom com o acesso ao banco simulado | `npm run test:admin` |
 | SQL 09 | PostgreSQL real em memória (PGlite), em duas versões do banco, rodando duas vezes | `npm run test:banco` |
+| Sincronização entre aparelhos (v7) | Dois aparelhos simulados, cada um com o seu banco local, contra um Supabase falso: criar, baixar, editar, conflito, assinatura refeita, finalizar e enviar por outro aparelho, descartar sem internet (56 verificações) | `npm run test:nuvem` |
+| SQL 10 | PostgreSQL 16 real, com as funções exportadas da produção e rodando o script duas vezes (34 verificações) | `npm run test:sql10` |
 | Função de avisos | Exemplo oficial da RFC 8291 (byte a byte), decifrado por biblioteca independente, e execução no Deno | `npm run test:push` |
 | Compilação | `vite build` (app + painel) | OK |
 | **Celular real + Supabase real** | **Não testado** | Faça os testes do final deste arquivo |
@@ -117,3 +122,20 @@ Requer Node.js 20+: `npm install`, `npm run dev`, `npm test`, `npm run test:tela
 - [ ] Agenda → **Novo agendamento** para esse instrutor com "Avisar o instrutor" marcado → a notificação chega → tocar nela abre o app no agendamento.
 - [ ] No app: **Iniciar treinamento** → turma preenchida → finalizar e enviar → no painel, o agendamento passa a "Realizado" e o treinamento aparece em Treinamentos com fotos, assinaturas e provas.
 - [ ] Cancelar um agendamento no painel → aviso de cancelamento chega e ele some da lista do instrutor.
+
+## Teste da sincronização entre aparelhos (versão 7)
+
+Antes: rodar `supabase/10_rascunhos_nuvem.sql` no SQL Editor. A última consulta do script deve listar a tabela `rascunhos` e 4 regras `treinamentos_arquivos_*`.
+
+> Se aparecer **"must be owner of table objects"** ao criar as regras do Storage, crie-as pelo painel em **Storage → Policies** com as mesmas condições do script e avise para ajustarmos o arquivo.
+
+- [ ] Celular A: novo treinamento → turma + 2 operadores + 3 fotos. No topo aparece **"Na nuvem · HH:MM"**.
+- [ ] Computador B: entrar com o **mesmo login** → o treinamento aparece em "Em andamento" com as fotos → continuar até as assinaturas.
+- [ ] Voltar ao celular A (ou tocar em Atualizar/reabrir): aparece o que foi feito no computador.
+- [ ] **Conflito:** celular A em modo avião, mudar o cliente; no computador, mudar o local. Tirar o modo avião → o app mostra **"Alterado em outro aparelho"** com as duas opções. Escolher uma e conferir no outro aparelho.
+- [ ] **Bateria acabou depois de finalizar:** no celular A, finalizar e logo ligar o modo avião (antes de enviar). No computador B, em até 1 minuto o treinamento aparece em "Aguardando envio" e é enviado. Desligar o modo avião em A → ele vai para "Enviados" sem duplicar.
+- [ ] **Descartar:** descartar um treinamento em A → em B aparece "Descartado em outro aparelho" com as opções.
+- [ ] Depois de enviar: `select id, versao, situacao, aparelho from public.rascunhos;` não mostra o treinamento enviado.
+- [ ] Storage: tentar substituir uma foto de treinamento já enviado (pelo app ou API) é recusado.
+
+O que a sincronização **não** faz: o que foi feito num aparelho sem internet só chega à nuvem quando ele se conectar de novo. O indicador no topo mostra até onde está salvo.

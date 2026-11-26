@@ -1,7 +1,7 @@
 {
   "name": "treinamento-pemt",
   "private": true,
-  "version": "1.0.0",
+  "version": "7.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,9 @@
     "test:admin": "esbuild testes/admin.test.jsx --bundle --platform=node --format=esm --jsx=automatic --outfile=testes/.admin.bundle.mjs --external:jsdom --external:fake-indexeddb --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\" && node testes/.admin.bundle.mjs",
     "test:banco": "node supabase/testes/banco.test.mjs",
     "test:push": "node supabase/testes/push.test.mjs",
-    "test:tudo": "npm test && npm run test:telas && npm run test:agenda && npm run test:admin && npm run test:banco && npm run test:push && node testes/leitor.test.mjs"
+    "test:tudo": "npm test && npm run test:nuvem && npm run test:telas && npm run test:agenda && npm run test:admin && npm run test:banco && npm run test:push && node testes/leitor.test.mjs",
+    "test:nuvem": "node testes/nuvem.test.mjs",
+    "test:sql10": "bash supabase/testes/rodar-sql10.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",
@@ -29,5 +31,6 @@
     "http_ece": "^1.2.1",
     "jsdom": "^24.1.3",
     "vite": "^5.4.21"
-  }
+  },
+  "description": "App de campo para registro de treinamentos de PEMT: turma, prova, fotos, assinaturas e lista de presença, com sincronização entre aparelhos."
 }
