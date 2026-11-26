@@ -7,6 +7,9 @@ import { comprimir } from '../lib/imagem';
 import PadAssinatura from '../componentes/PadAssinatura';
 import Cabecalho from '../componentes/Cabecalho';
 import EtapaProva, { textoResultado } from '../componentes/EtapaProva';
+import StatusNuvem from '../componentes/StatusNuvem';
+import AvisoConflito from '../componentes/AvisoConflito';
+import Icone from '../componentes/Icone';
 import { resultadoFinal } from '../prova/correcao.js';
 import { aplicarResultadosQr, assinaturasPendentes, base64ParaBlob } from '../lib/provaApi';
 
@@ -80,7 +83,8 @@ export function validar(passo, t) {
 
 const novoOp = () => ({ k: uuid(), nome: '', cpf: '', funcao: '' });
 
-export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, online = false, carregarLogo = null, lerFoto = null, obterMapa = null }) {
+export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, online = false, carregarLogo = null, lerFoto = null, obterMapa = null,
+  estadoNuvem = null, aoSalvo = () => {}, aoResolver = null, descartarTreinamento = db.apagarTreinamento }) {
   const [t, setT] = useState(null);
   const [passo, setPasso] = useState(0);
   const [erros, setErros] = useState([]);
@@ -90,6 +94,10 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
   const [novoFab, setNovoFab] = useState('');
   const [novaMaq, setNovaMaq] = useState('');
   const tRef = useRef(null);
+  // Enquanto o treinamento é substituído pela versão da nuvem (ou descartado), o editor não grava mais nada
+  const bloqueado = useRef(false);
+  const aoSalvoRef = useRef(aoSalvo);
+  aoSalvoRef.current = aoSalvo;
   const urlsRef = useRef({});
   const camRef = useRef(null);
   const galRef = useRef(null);
@@ -113,15 +121,27 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // Salva no aparelho logo após cada alteração
+  // Salva no aparelho logo após cada alteração (a primeira vez é só a leitura do aparelho: não grava)
+  const recemCarregado = useRef(true);
   useEffect(() => {
     if (!t) return;
     tRef.current = t;
-    const h = setTimeout(() => { db.put('treinamentos', t).catch(err => console.error(err)); }, 300);
+    if (recemCarregado.current) { recemCarregado.current = false; return; }
+    const h = setTimeout(() => {
+      if (bloqueado.current) return;
+      db.put('treinamentos', t).then(() => aoSalvoRef.current(), err => console.error(err));
+    }, 300);
     return () => clearTimeout(h);
   }, [t]);
 
-  const salvarAgora = useCallback(() => (tRef.current ? db.put('treinamentos', tRef.current).catch(err => console.error(err)) : Promise.resolve()), []);
+  const salvarAgora = useCallback(() => (tRef.current && !bloqueado.current ? db.put('treinamentos', tRef.current).catch(err => console.error(err)) : Promise.resolve()), []);
+
+  // Conflito com outro aparelho: "nuvem" troca a versão local (o editor é recarregado); "aparelho" mantém esta
+  async function resolverConflito(escolha) {
+    if (escolha === 'nuvem') bloqueado.current = true;
+    else await salvarAgora();
+    try { await aoResolver(escolha); } catch (e) { bloqueado.current = false; throw e; }
+  }
 
   // Salva imediatamente se o app for para segundo plano ou fechado
   useEffect(() => {
@@ -289,9 +309,10 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
     }
   }
   async function descartar() {
-    if (!confirm('Descartar este treinamento? As fotos e assinaturas dele serão apagadas do aparelho.')) return;
+    if (!confirm('Descartar este treinamento? Ele será apagado deste aparelho e da nuvem, com as fotos e assinaturas.')) return;
+    bloqueado.current = true;
     tRef.current = null;
-    await db.apagarTreinamento(id);
+    await descartarTreinamento(id);
     aoVoltar();
   }
 
@@ -301,18 +322,26 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
     <>
       <Cabecalho
         titulo={t.cliente.trim() || 'Novo treinamento'}
-        sub={<span className="cab-sub">Salvo no aparelho</span>}
-        direita={<button type="button" className="cab-acao" onClick={async () => { await salvarAgora(); aoVoltar(); }}>Início</button>}
+        sub={<StatusNuvem estado={estadoNuvem} online={online} compacto />}
+        direita={<button type="button" className="cab-acao" onClick={async () => { await salvarAgora(); aoVoltar(); }}><Icone nome="inicio" /><span>Início</span></button>}
       >
         <ol className="passos" aria-label="Etapas">
-          {PASSOS.map((p, i) => <li key={p} className={i === passo ? 'on' : i < passo ? 'feito' : ''}>{i + 1} {p}</li>)}
+          {PASSOS.map((p, i) => (
+            <li key={p} className={i === passo ? 'on' : i < passo ? 'feito' : ''} aria-current={i === passo ? 'step' : undefined}>
+              <span className="passo-num">{i < passo ? <><Icone nome="ok" tamanho="14" /><span className="sr">{i + 1}</span></> : i + 1}</span>
+              {' '}<span className="passo-nome">{p}</span>
+            </li>
+          ))}
         </ol>
       </Cabecalho>
 
       <main>
+        {estadoNuvem && estadoNuvem.fase === 'conflito' && aoResolver && (
+          <AvisoConflito conflito={estadoNuvem.conflito} aoResolver={resolverConflito} />
+        )}
         {erros.length > 0 && (
           <div className="aviso" role="alert">
-            <b>Corrija antes de continuar</b>
+            <b><Icone nome="alerta" tamanho="1.1em" /> Corrija antes de continuar</b>
             <ul>{erros.map(e => <li key={e}>{e}</li>)}</ul>
           </div>
         )}
@@ -321,7 +350,7 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
           <>
             {t.agendamentoId && (
               <div className="aviso atencao" role="note">
-                <b>Agendado pela Kimtech</b>
+                <b><Icone nome="agenda" tamanho="1.1em" /> Agendado pela Kimtech</b>
                 <p>{t.agendamento && t.agendamento.data ? fmtData(t.agendamento.data) : ''}{t.agendamento && t.agendamento.horario ? ` às ${t.agendamento.horario}` : ''}. Os dados abaixo vieram do agendamento: confira e corrija o que mudou em campo.</p>
                 {t.agendamento && t.agendamento.observacoes && <p><b>Observação:</b> {t.agendamento.observacoes}</p>}
                 {t.data && t.data !== hoje() && <p className="erro-campo" style={{ marginTop: 6 }}>A data do treinamento ({fmtData(t.data)}) não é a de hoje. Se o treinamento é hoje, corrija a data.</p>}
@@ -403,8 +432,8 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
             </ol>
             <p className="dica">Celular na <b>horizontal</b>, luz atrás de quem fotografa, sem zoom. Rostos visíveis; não fotografe documentos nem CPF.</p>
             <div className="dois">
-              <button type="button" className="btn prim" disabled={t.fotos.length >= MAX_FOTOS || !!processando} onClick={() => camRef.current.click()}>Tirar foto</button>
-              <button type="button" className="btn" disabled={t.fotos.length >= MAX_FOTOS || !!processando} onClick={() => galRef.current.click()}>Galeria</button>
+              <button type="button" className="btn prim" disabled={t.fotos.length >= MAX_FOTOS || !!processando} onClick={() => camRef.current.click()}><Icone nome="camera" />Tirar foto</button>
+              <button type="button" className="btn" disabled={t.fotos.length >= MAX_FOTOS || !!processando} onClick={() => galRef.current.click()}><Icone nome="imagem" />Galeria</button>
             </div>
             <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { const fs = e.target.files; adicionarFotos(fs).finally(() => { e.target.value = ''; }); }} />
             <input ref={galRef} type="file" accept="image/*" multiple hidden onChange={e => { const fs = e.target.files; adicionarFotos(fs).finally(() => { e.target.value = ''; }); }} />
@@ -412,7 +441,7 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
               {t.fotos.map((c, i) => (
                 <figure key={c}>
                   {urls[c] && <img src={urls[c]} alt={`Foto ${i + 1}`} />}
-                  <button type="button" className="x" aria-label={`Remover foto ${i + 1}`} onClick={() => removerFoto(c)}>×</button>
+                  <button type="button" className="x" aria-label={`Remover foto ${i + 1}`} onClick={() => removerFoto(c)}><Icone nome="fechar" tamanho="20" /></button>
                 </figure>
               ))}
             </div>
@@ -441,7 +470,7 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
                 </div>
               );
             })}
-            <button type="button" className="btn larg" onClick={() => alterar(prev => ({ operadores: [...prev.operadores, novoOp()] }))}>+ Adicionar operador</button>
+            <button type="button" className="btn larg tracejado" onClick={() => alterar(prev => ({ operadores: [...prev.operadores, novoOp()] }))}><Icone nome="mais" />Adicionar operador</button>
           </section>
         )}
 
@@ -490,14 +519,16 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
                   onClick={() => sincronizar().catch(e => setErros(['Não foi possível buscar as assinaturas agora. ' + (e.message || '')]))}>Buscar assinaturas do celular</button>
               )}
             </section>
-            <button type="button" className="link" onClick={descartar}>Descartar este treinamento</button>
+            <button type="button" className="link perigo" onClick={descartar}><Icone nome="lixeira" tamanho="18" />Descartar este treinamento</button>
           </>
         )}
       </main>
 
       <nav className="barra">
-        {passo > 0 && <button type="button" className="btn voltar" onClick={() => { setErros([]); setPasso(passo - 1); window.scrollTo({ top: 0 }); }}>Voltar</button>}
-        <button type="button" className="btn prim" onClick={avancar} disabled={!!processando}>{passo === ULTIMO ? 'Finalizar e enviar' : 'Avançar'}</button>
+        {passo > 0 && <button type="button" className="btn voltar" onClick={() => { setErros([]); setPasso(passo - 1); window.scrollTo({ top: 0 }); }}><Icone nome="voltar" />Voltar</button>}
+        <button type="button" className="btn prim" onClick={avancar} disabled={!!processando}>
+          {passo === ULTIMO ? <><Icone nome="enviar" />Finalizar e enviar</> : <>Avançar<Icone nome="avancar" /></>}
+        </button>
       </nav>
 
       {assinando && (

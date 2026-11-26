@@ -53,12 +53,26 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
 
     const arquivos = Object.fromEntries((await db.arquivosDe(t.id)).map(a => [a.chave, a]));
     const base = `${uid}/${t.id}/`;
+    // Arquivo que já subiu para a pasta certa enquanto o treinamento estava em andamento (nuvem): reaproveita
+    const destino = (a, pasta, padrao) => (a.enviadoPath && a.enviadoPath.startsWith(`${base}${pasta}/`) ? a.enviadoPath : padrao);
+
+    // Já registrado (por este ou por outro aparelho, ex.: queda logo depois da confirmação):
+    // não sobe nada de novo, só confere a ligação com o agendamento e marca como enviado.
+    let jaNoServidor = null;
+    try {
+      const r = await supabase.from('treinamentos').select('id').eq('id', t.id).maybeSingle();
+      jaNoServidor = r && !r.error ? r.data : null;
+    } catch { /* sem resposta: segue o envio normal (registrar_treinamento também não duplica) */ }
+    if (jaNoServidor) {
+      await vincularAgenda(t);
+      return marcarEnviado(t);
+    }
 
     const fotos = [];
     for (let i = 0; i < t.fotos.length; i++) {
       const a = arquivos[t.fotos[i]];
       if (!a) throw erroLocal(`Foto ${i + 1} não encontrada no aparelho.`);
-      const caminho = `${base}fotos/${pad2(i + 1)}.jpg`;
+      const caminho = destino(a, 'fotos', `${base}fotos/${pad2(i + 1)}.jpg`);
       await subir(a, caminho, 'image/jpeg');
       fotos.push(caminho);
     }
@@ -68,7 +82,7 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
       const o = t.operadores[i];
       const a = arquivos[(t.assinaturas || {})[o.k]];
       if (!a) throw erroLocal(`Assinatura de ${o.nome || 'operador ' + (i + 1)} não encontrada no aparelho.`);
-      const caminho = `${base}assinaturas/${pad2(i + 1)}.png`;
+      const caminho = destino(a, 'assinaturas', `${base}assinaturas/${pad2(i + 1)}.png`);
       await subir(a, caminho, 'image/png');
       participantes.push({ nome: o.nome.trim(), cpf: o.cpf, funcao: (o.funcao || '').trim(), assinatura_path: caminho });
     }
@@ -157,20 +171,26 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
     if (error) throw error;
     if (!data || data.ok !== true) throw new Error('Resposta inesperada do servidor.');
 
-    // Treinamento iniciado a partir de um agendamento: avisa o banco (o agendamento vira "realizado").
-    // Falha de rede/sessão: tenta de novo depois (o registro acima não duplica). Qualquer outra recusa
-    // (ex.: agendamento apagado, banco sem o SQL 09) não impede o envio do treinamento.
-    if (t.agendamentoId) {
-      const { data: v, error: ev } = await supabase.rpc('agenda_vincular', { p: { treinamento_id: t.id, agendamento_id: t.agendamentoId } });
-      if (ev) {
-        const c = classificarErro(ev);
-        if (c.tipo === 'rede' || c.tipo === 'sessao') throw ev;
-        console.warn('Agendamento não ligado:', ev.message || ev);
-      } else if (v && v.ok === false) {
-        console.warn('Agendamento não ligado:', v.motivo);
-      }
-    }
+    await vincularAgenda(t);
+    await marcarEnviado(t);
+  }
 
+  // Treinamento iniciado a partir de um agendamento: avisa o banco (o agendamento vira "realizado").
+  // Falha de rede/sessão: tenta de novo depois (o registro não duplica). Qualquer outra recusa
+  // (ex.: agendamento apagado, banco sem o SQL 09) não impede o envio do treinamento.
+  async function vincularAgenda(t) {
+    if (!t.agendamentoId) return;
+    const { data: v, error: ev } = await supabase.rpc('agenda_vincular', { p: { treinamento_id: t.id, agendamento_id: t.agendamentoId } });
+    if (ev) {
+      const c = classificarErro(ev);
+      if (c.tipo === 'rede' || c.tipo === 'sessao') throw ev;
+      console.warn('Agendamento não ligado:', ev.message || ev);
+    } else if (v && v.ok === false) {
+      console.warn('Agendamento não ligado:', v.motivo);
+    }
+  }
+
+  async function marcarEnviado(t) {
     t.status = 'enviado';
     t.enviadoEm = agora();
     t.erro = null;

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, configurado } from './supabase';
 import * as db from './lib/db';
 import { criarSync } from './lib/sync';
+import { criarNuvem } from './lib/nuvem';
 import { criarProvaApi } from './lib/provaApi';
 import { baixarProvas } from './prova/index.js';
 import { uuid, hoje, lsGet, lsSet } from './lib/util';
@@ -27,7 +28,7 @@ export default function App() {
   if (!configurado) {
     return (
       <div className="login">
-        <div className="aviso"><b>App não configurado</b><p>Cole a chave pública do Supabase em <code>src/config.js</code> e publique de novo.</p></div>
+        <div className="aviso" role="alert"><b>App não configurado</b><p>Cole a chave pública do Supabase em <code>src/config.js</code> e publique de novo.</p></div>
       </div>
     );
   }
@@ -43,6 +44,12 @@ function Principal() {
   const [versao, setVersao] = useState(0);
   const [envio, setEnvio] = useState({ rodando: false, msg: '' });
   const sync = useMemo(() => criarSync({ supabase, db, carregarLogo }), []);
+  // Treinamentos em andamento na nuvem: continuar em outro aparelho (docs/SINCRONIZACAO.md)
+  const [nuvemEstado, setNuvemEstado] = useState({});
+  const nuvem = useMemo(() => criarNuvem({ supabase, db, aoMudar: setNuvemEstado }), []);
+  const telaRef = useRef(tela);
+  useEffect(() => { telaRef.current = tela; }, [tela]);
+  useEffect(() => { nuvem.emitir(); }, [nuvem]);
   const provaApi = useMemo(() => criarProvaApi(supabase), []);
   const atualizar = useCallback(() => setVersao(v => v + 1), []);
   const [agenda, setAgenda] = useState(null); // null = recurso indisponível (banco sem o SQL 09)
@@ -177,6 +184,9 @@ function Principal() {
     if (!uid) return;
     setEnvio(e => ({ ...e, rodando: true }));
     try {
+      // 1º a nuvem (traz o que foi feito em outros aparelhos e guarda o deste), depois a fila de envio
+      const aberto = telaRef.current.nome === 'editar' ? telaRef.current.id : null;
+      await nuvem.sincronizar({ emEdicao: aberto }).catch(err => console.error('Nuvem:', err));
       const r = await sync.sincronizar(opcoes);
       setEnvio({ rodando: false, msg: r.msg && r.msg !== 'Envio já em andamento.' ? r.msg : '' });
     } catch (err) {
@@ -184,7 +194,7 @@ function Principal() {
     } finally {
       atualizar();
     }
-  }, [uid, sync, atualizar]);
+  }, [uid, sync, nuvem, atualizar]);
 
   // Envio automático: ao abrir, quando a internet volta, ao voltar para o app e a cada minuto
   useEffect(() => {
@@ -243,11 +253,26 @@ function Principal() {
     setTela({ nome: 'editar', id: t.id });
   }
 
+  async function resolverNoEditor(escolha) {
+    const id = tela.id;
+    await nuvem.resolver(id, escolha);
+    if (escolha === 'nuvem') {
+      // Recarrega o editor com a versão escolhida (ou volta ao início, se foi descartado)
+      const t = await db.get('treinamentos', id);
+      setTela(t ? { nome: 'editar', id, rev: (tela.rev || 0) + 1 } : { nome: 'inicio' });
+    }
+    atualizar();
+  }
+
   if (tela.nome === 'editar') {
     return (
       <Editor
-        key={tela.id}
+        key={`${tela.id}:${tela.rev || 0}`}
         id={tela.id}
+        estadoNuvem={nuvemEstado[tela.id] || null}
+        aoSalvo={() => nuvem.agendar(tela.id)}
+        aoResolver={resolverNoEditor}
+        descartarTreinamento={idT => nuvem.descartar(idT)}
         listas={listas}
         api={usuario.offline ? null : provaApi}
         online={online && !usuario.offline}
@@ -277,6 +302,8 @@ function Principal() {
       aoIniciarAgenda={novoDeAgenda}
       aoAtualizarAgenda={usuario.offline ? null : carregarAgenda}
       aoAtivarAvisos={ligarAvisos}
+      nuvem={nuvemEstado}
+      aoResolver={(id, escolha) => nuvem.resolver(id, escolha).finally(atualizar)}
     />
   );
 }

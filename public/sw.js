@@ -1,7 +1,7 @@
 // Service worker: deixa o app instalável, abre mesmo sem internet e mostra os avisos (push).
 // "Rede primeiro": sempre busca a versão nova; usa o que está guardado só se a rede falhar.
 // Não intercepta nada do Supabase (outra origem) nem envios (POST).
-const VERSAO = 'pemt-v6';
+const VERSAO = 'pemt-v7';
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSAO).then(c => c.addAll(['./', './index.html', './manifest.webmanifest'])).then(() => self.skipWaiting()));

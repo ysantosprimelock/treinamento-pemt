@@ -109,7 +109,7 @@ await renderEditor(root2);
 await act(async () => { await espera(80); });
 await clicar(botao('Avançar'));
 ok(txt().includes('Operadores') && document.querySelectorAll('.op').length === 1, 'etapa Operadores com 1 operador');
-await clicar(botao('+ Adicionar operador'));
+await clicar(botao('Adicionar operador'));
 const cpfIn = [...document.querySelectorAll('input[inputmode="numeric"]')][1];
 const nomeIn = [...document.querySelectorAll('.op')][1].querySelector('input');
 await digitar(nomeIn, 'maria souza');
