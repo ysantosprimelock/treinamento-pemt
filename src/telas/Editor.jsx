@@ -519,9 +519,11 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
                   onClick={() => sincronizar().catch(e => setErros(['Não foi possível buscar as assinaturas agora. ' + (e.message || '')]))}>Buscar assinaturas do celular</button>
               )}
             </section>
-            <button type="button" className="link perigo" onClick={descartar}><Icone nome="lixeira" tamanho="18" />Descartar este treinamento</button>
           </>
         )}
+
+        {/* Disponível em qualquer etapa: um rascunho incompleto também precisa poder ser descartado */}
+        <button type="button" className="link perigo" onClick={descartar}><Icone nome="lixeira" tamanho="18" />Descartar este treinamento</button>
       </main>
 
       <nav className="barra">

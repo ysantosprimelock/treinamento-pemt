@@ -1,6 +1,7 @@
 // Painel admin (só para perfis com papel = 'admin'): agenda, treinamentos, operadores e instrutores.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { criarApi, criarClienteAdmin } from './api.js';
+import CampoSenha from '../componentes/CampoSenha.jsx';
 // O painel fica em <app>/admin/: a logo está uma pasta acima
 const LOGO_URL = '../logo-kimtech.png';
 import Agenda from './Agenda.jsx';
@@ -38,7 +39,7 @@ function Entrar({ sb }) {
         <p className="dica">Acesso do administrador. Use o mesmo e-mail e senha do Supabase.</p>
         {erro && <div className="aviso" role="alert">{erro}</div>}
         <label>E-mail<input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-        <label>Senha<input type="password" autoComplete="current-password" value={senha} onChange={e => setSenha(e.target.value)} required /></label>
+        <CampoSenha id="adm-senha" value={senha} onChange={e => setSenha(e.target.value)} />
         <button type="submit" className="btn prim larg" disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>
       </form>
     </div>

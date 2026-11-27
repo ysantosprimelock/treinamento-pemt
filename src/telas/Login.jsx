@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { supabase } from '../supabase';
-import Cabecalho from '../componentes/Cabecalho';
+import Cabecalho, { LOGO_URL } from '../componentes/Cabecalho';
 import Icone from '../componentes/Icone';
+import CampoSenha from '../componentes/CampoSenha';
 
 export default function Login({ online }) {
   const [email, setEmail] = useState('');
@@ -27,15 +28,15 @@ export default function Login({ online }) {
     <div className="login-tela">
       <Cabecalho titulo="Treinamento PEMT" />
       <div className="login">
-        <div className="login-marca" aria-hidden="true">
-          <span className="login-selo"><Icone nome="escudo" tamanho="30" /></span>
+        <div className="login-marca">
+          <img src={LOGO_URL} alt="Kimtech" className="login-logo" />
         </div>
         <form className="login-card" onSubmit={entrar}>
           <h1>Entrar</h1>
           <p className="dica">Use o e-mail e a senha de instrutor fornecidos pela Kimtech.</p>
           {erro && <div className="aviso" role="alert">{erro}</div>}
           <label>E-mail<input type="email" autoComplete="username" inputMode="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-          <label>Senha<input type="password" autoComplete="current-password" value={senha} onChange={e => setSenha(e.target.value)} required /></label>
+          <CampoSenha id="login-senha" value={senha} onChange={e => setSenha(e.target.value)} />
           <button className="btn prim larg" type="submit" disabled={carregando}>{carregando ? 'Entrando…' : 'Entrar'}</button>
           <p className="login-nota"><Icone nome="nuvem-ok" tamanho="16" />Seus treinamentos em andamento acompanham o seu login em qualquer aparelho.</p>
         </form>

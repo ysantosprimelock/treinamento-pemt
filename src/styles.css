@@ -300,10 +300,20 @@ dialog::backdrop { background: rgba(20, 22, 26, .45); -webkit-backdrop-filter: b
 .login-tela { min-height: 100vh; min-height: 100dvh; }
 .login { max-width: 440px; margin: 0 auto; padding: 32px 16px 40px; }
 .login-marca { display: flex; justify-content: center; margin: 12px 0 18px; }
+.login-logo { display: block; height: 72px; width: auto; max-width: 80%; object-fit: contain; filter: drop-shadow(0 8px 18px rgba(253, 105, 1, .22)); }
 .login-selo { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; color: #fff;
   background: linear-gradient(145deg, #FF8A2A, var(--brand) 55%, var(--brand-600)); box-shadow: 0 12px 30px rgba(253, 105, 1, .35), 0 1px 0 rgba(255, 255, 255, .4) inset; }
 .login-card { border-radius: var(--r-xl); padding: 24px 20px; }
 .login-card h1 { font-size: 28px; margin-bottom: 4px; }
+/* Senha com botão de mostrar/ocultar (celular e computador) */
+.senha-rotulo { margin-bottom: 6px; }
+.senha-campo { position: relative; margin-bottom: 18px; }
+.senha-campo input { padding-right: 56px; }
+.senha-ver { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: grid; place-items: center; width: 46px; height: 46px;
+  border: 0; border-radius: var(--r); background: transparent; color: var(--muted); cursor: pointer; }
+.senha-ver:hover { color: var(--ink); background: var(--canvas); }
+.senha-ver[aria-pressed="true"] { color: var(--brand-700); }
+.senha-campo input::-ms-reveal, .senha-campo input::-ms-clear { display: none; } /* Edge: usa o nosso botão, não o nativo */
 .login-nota { display: flex; gap: 8px; align-items: flex-start; margin: 16px 0 0; font-size: 14px; color: var(--ink-2); }
 .login-nota .ic { color: var(--ok); margin-top: 2px; }
 .centro { text-align: center; padding: 48px 16px; color: var(--muted); }
