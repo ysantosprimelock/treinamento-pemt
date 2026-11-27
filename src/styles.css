@@ -189,6 +189,8 @@ button:focus-visible, a:focus-visible, .chip:focus-visible { outline: 3px solid 
 .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .grade figure { position: relative; margin: 0; border-radius: var(--r); overflow: hidden; background: #0d0f12; aspect-ratio: 4/3; box-shadow: var(--sombra-2); }
 .grade img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.grade figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 5px; font: 600 11.5px/1.2 var(--font); color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .65)); text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
 .grade .x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, .35); background: rgba(20, 22, 26, .45); color: #fff; cursor: pointer;
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
@@ -314,6 +316,7 @@ dialog::backdrop { background: rgba(20, 22, 26, .45); -webkit-backdrop-filter: b
 .senha-ver:hover { color: var(--ink); background: var(--canvas); }
 .senha-ver[aria-pressed="true"] { color: var(--brand-700); }
 .senha-campo input::-ms-reveal, .senha-campo input::-ms-clear { display: none; } /* Edge: usa o nosso botão, não o nativo */
+.link.esqueci { display: block; margin: 8px auto 0; min-height: 44px; }
 .login-nota { display: flex; gap: 8px; align-items: flex-start; margin: 16px 0 0; font-size: 14px; color: var(--ink-2); }
 .login-nota .ic { color: var(--ok); margin-top: 2px; }
 .centro { text-align: center; padding: 48px 16px; color: var(--muted); }
@@ -399,3 +402,20 @@ h3.sub { margin: 0 0 8px; color: var(--ink); text-transform: none; letter-spacin
 @media (forced-colors: active) {
   .btn, .chip, input, select, .item, .sec { border: 1px solid CanvasText; }
 }
+
+/* ---------- Verificação pública do certificado ---------- */
+.verificar main { max-width: 560px; }
+.verificar .login-marca { margin: 8px 0 16px; }
+.verif-card { text-align: center; border-radius: var(--r-xl); padding: 26px 20px 20px; margin-bottom: 16px; background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-borda); box-shadow: var(--glass-sombra); }
+.verif-selo { display: grid; place-items: center; width: 68px; height: 68px; margin: 0 auto 10px; border-radius: 50%; }
+.verif-card.ok .verif-selo { background: var(--ok-bg); color: var(--ok); box-shadow: 0 0 0 6px rgba(21, 122, 67, .10); }
+.verif-card.esp .verif-selo { background: var(--warn-bg); color: var(--warn); box-shadow: 0 0 0 6px rgba(162, 74, 0, .10); }
+.verif-card.err .verif-selo { background: var(--err-bg); color: var(--err); box-shadow: 0 0 0 6px rgba(180, 35, 24, .10); }
+.verif-card h1 { font-size: 27px; margin-bottom: 6px; }
+.verif-card.ok h1 { color: var(--ok); } .verif-card.esp h1 { color: var(--warn); } .verif-card.err h1 { color: var(--err); }
+.verif-texto { color: var(--ink-2); margin: 0 0 16px; }
+.verif-dados { text-align: left; background: rgba(255, 255, 255, .7); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; }
+.verif-dica { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+.verif-form input { font: 600 22px var(--font); letter-spacing: 2px; text-align: center; text-transform: uppercase; }
+.verif-rodape { text-align: center; font-size: 13px; color: var(--muted); }

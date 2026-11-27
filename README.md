@@ -6,7 +6,7 @@
 
 **App de campo para registrar treinamentos de operadores de Plataforma Elevatória Móvel de Trabalho (PEMT):<br/>turma, prova, fotos da prática, assinaturas e lista de presença — com ou sem internet, em qualquer aparelho.**
 
-![Versão](https://img.shields.io/badge/versão-7.0-FD6901)
+![Versão](https://img.shields.io/badge/versão-7.1-FD6901)
 ![PWA](https://img.shields.io/badge/PWA-instalável-14161A)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Storage-3ECF8E?logo=supabase&logoColor=white)
@@ -41,6 +41,10 @@ Foi feito para o pátio de obra: funciona sem internet, salva a cada toque, ague
 | **Agenda e avisos** | O escritório agenda pelo painel; o instrutor recebe notificação push e inicia o treinamento já preenchido. |
 | **Painel administrativo** | Agenda, treinamentos realizados (fotos, provas, PDFs), histórico por operador com validade e gestão de instrutores. |
 | **Envio idempotente** | O id é gerado no aparelho; o banco aceita o mesmo treinamento várias vezes sem duplicar. |
+| **Certificado verificável** *(v7.1)* | Cada certificado traz um QR code e um código. A página pública `…/?v=CÓDIGO` mostra se é válido, vencido ou inexistente, com o CPF mascarado. |
+| **Prova documental** *(v7.1)* | Hora e localização de cada foto (com permissão do celular), horário de abertura e finalização na lista de presença e impressão digital (SHA-256) de cada PDF. O painel confere se um PDF recebido é idêntico ao original. |
+| **Instrutores sem e-mail** *(v7.1)* | O admin cria o instrutor, gera senha provisória e desativa pelo painel. No 1º acesso o app obriga a criar a senha. Funciona com logins que não têm caixa de e-mail. |
+| **Drive, certificados e e-mail** | Google Apps Script ([`apps-script/Codigo.gs`](apps-script/Codigo.gs)) copia tudo para o Drive, gera os certificados pelo modelo do Slides e envia ao cliente. |
 
 ## Arquitetura
 
@@ -131,10 +135,18 @@ Rodar no **SQL Editor** do Supabase, na ordem, com o arquivo inteiro. Todos os s
 | `01`–`08` | Esquema base: perfis, treinamentos, participantes, fotos, provas, prova pelo QR, Storage, `registrar_treinamento` |
 | [`09_agenda_avisos_admin.sql`](supabase/09_agenda_avisos_admin.sql) | Agenda, inscrições de push e funções do painel |
 | [`10_rascunhos_nuvem.sql`](supabase/10_rascunhos_nuvem.sql) | Treinamentos em andamento na nuvem + correções de segurança |
+| [`11_evidencias_verificacao.sql`](supabase/11_evidencias_verificacao.sql) | Prova documental, códigos de verificação, página pública do certificado e conferência de PDFs |
 
 > **Pendência conhecida:** os scripts `01`–`08` não estão neste repositório. Para recriar o banco do zero (outro cliente, ambiente de testes), exporte o esquema atual com `pg_dump --schema-only` e versione-o em `supabase/`. As funções de produção estão espelhadas em [`supabase/testes/funcoes-producao.sql`](supabase/testes/funcoes-producao.sql) apenas para os testes.
 
-Edge Function `enviar-push`: instalar com o nome `enviar-push` e os segredos `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`.
+Edge Functions (Supabase → Edge Functions → Deploy a new function → editor):
+
+| Função | Para quê | Segredos |
+|---|---|---|
+| `enviar-push` | Avisos no celular | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` |
+| `gerenciar-instrutor` *(v7.1)* | Criar instrutor, senha provisória, ativar/desativar | nenhum novo (usa a chave de serviço que o Supabase já fornece); `SB_SECRET_KEY` só se as chaves antigas estiverem desligadas |
+
+Apps Script ([`apps-script/Codigo.gs`](apps-script/Codigo.gs)): colar no projeto "Sincronizar Drive - Treinamento PEMT". A chave secreta fica nas Propriedades do script, nunca no código.
 
 ## Publicação
 
@@ -186,7 +198,7 @@ Encontrou uma vulnerabilidade? Fale diretamente com a Kimtech em vez de abrir um
 ```bash
 npm run test:tudo     # app + banco (PGlite) + push
 npm run test:nuvem    # sincronização entre dois aparelhos simulados
-npm run test:sql10    # SQL 10 em PostgreSQL real (requer Postgres 15+ local; ver o script)
+npm run test:sql      # SQL 10 e 11 em PostgreSQL real (requer Postgres 15+ local; ver o script)
 ```
 
 | Suíte | O que cobre |
@@ -196,6 +208,9 @@ npm run test:sql10    # SQL 10 em PostgreSQL real (requer Postgres 15+ local; ve
 | `rascunhos.test.sql` | SQL 10 em Postgres: versões, conflito, isolamento entre instrutores, `anon`, limite de tamanho, Storage travado após registro, `prova_assinar`, `agenda_vincular` |
 | `telas`, `agenda`, `admin` | Telas em jsdom |
 | `banco`, `push` | SQL 09 em PGlite; Web Push byte a byte contra a RFC 8291 |
+| `evidencias.test.sql` | SQL 11 em Postgres: evidências gravadas uma vez, isolamento, verificação pública sem expor dados internos, vencido/não aprovado, conferência só para admin |
+| `instrutor.test.mjs` | Função `gerenciar-instrutor`: só admin, senha provisória, login repetido, desativar/reativar, não se trancar fora |
+| `appscript.test.mjs` | Apps Script: QR e código no certificado, plano B sem QR, modelo antigo, hash |
 
 > Os testes usam uma prova fictícia em `../tools/prova-pemt.js`, fora do repositório (o gabarito real não é público).
 
@@ -210,11 +225,14 @@ npm run test:sql10    # SQL 10 em PostgreSQL real (requer Postgres 15+ local; ve
 ## Roadmap
 
 - [ ] Versionar o esquema `01`–`08` e criar um projeto Supabase de testes (hoje só há produção)
-- [ ] "Esqueci minha senha" no login
-- [ ] Painel: treinamentos em andamento (rascunhos na nuvem) e convite de instrutores sem usar o Supabase
+- [x] Instrutores pelo painel e senha provisória (sem depender de e-mail) *(v7.1)*
+- [x] Certificado verificável por QR code *(v7.1)*
+- [x] Prova documental: hora/local das fotos, horários do registro e hash dos PDFs *(v7.1)*
+- [ ] Painel: treinamentos em andamento (rascunhos na nuvem)
 - [ ] Editor da prova no painel
 - [ ] Decidir o limite de tentativas da prova pelo QR (hoje 50 por CPF)
-- [ ] Integração com o Drive e certificados (funções prontas no banco, sem processo consumindo a fila)
+- [x] Drive, certificados e e-mail (Apps Script versionado no repositório)
+- [ ] Aviso de vencimento do certificado ao cliente (reciclagem)
 - [ ] Multiempresa, para comercialização
 
 ## Licença

@@ -8,7 +8,7 @@ import { baixarProvas } from './prova/index.js';
 import { uuid, hoje, lsGet, lsSet } from './lib/util';
 import { agendaGuardada, baixarAgenda, rascunhoDeAgenda } from './lib/agenda';
 import { ativarAvisos, desligarAvisos, permissaoAvisos } from './lib/avisos';
-import Login from './telas/Login';
+import Login, { TrocarSenha } from './telas/Login';
 import Inicio from './telas/Inicio';
 import Editor from './telas/Editor';
 import { LOGO_URL } from './componentes/Cabecalho';
@@ -220,6 +220,11 @@ function Principal() {
     : (!online && ultimo ? { id: ultimo.id, email: ultimo.email, offline: true } : null);
 
   if (!usuario) return <Login online={online} />;
+
+  // Senha provisória (gerada pelo admin): cria a senha antes de usar o app
+  if (uid && sessao.user.user_metadata && sessao.user.user_metadata.trocar_senha === true) {
+    return <TrocarSenha nome={ultimo && ultimo.id === uid ? ultimo.nome : ''} aoSair={() => supabase.auth.signOut({ scope: 'local' })} />;
+  }
 
   async function novo() {
     const t = {

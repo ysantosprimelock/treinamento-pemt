@@ -83,6 +83,30 @@ export function validar(passo, t) {
 
 const novoOp = () => ({ k: uuid(), nome: '', cpf: '', funcao: '' });
 
+// Prova documental: hora e local de cada foto. Uma leitura por lote, sem travar se o celular negar ou demorar.
+// Foto da galeria não leva a localização atual (o lugar onde ela foi tirada pode ser outro).
+export function lerLocal(geo = typeof navigator !== 'undefined' ? navigator.geolocation : null) {
+  return new Promise(ok => {
+    if (!geo) { ok({ local: 'indisponivel' }); return; }
+    geo.getCurrentPosition(
+      p => ok({ local: 'ok', lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), precisao: Math.round(p.coords.accuracy) }),
+      e => ok({ local: e && e.code === 1 ? 'negada' : 'indisponivel' }),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  });
+}
+
+const hm = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+export function legendaFoto(info) {
+  if (!info) return '';
+  const quando = info.em ? hm(info.em) : '';
+  if (info.local === 'ok') return `${quando} · local registrado (±${info.precisao || '?'} m)`;
+  if (info.local === 'galeria') return `${quando} · da galeria (sem local)`;
+  if (info.local === 'aguardando') return `${quando} · buscando local…`;
+  if (info.local === 'negada') return `${quando} · local não autorizado`;
+  return `${quando} · local indisponível`;
+}
+
 export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, online = false, carregarLogo = null, lerFoto = null, obterMapa = null,
   estadoNuvem = null, aoSalvo = () => {}, aoResolver = null, descartarTreinamento = db.apagarTreinamento }) {
   const [t, setT] = useState(null);
@@ -201,8 +225,9 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
   [...baseFab, ...t.fabricantes].forEach(f => { todosFab = comUnico(todosFab, f); });
 
   // ---------- Fotos ----------
-  async function adicionarFotos(lista) {
+  async function adicionarFotos(lista, origem = 'camera') {
     const arquivos = [...lista];
+    const local = origem === 'camera' ? lerLocal() : Promise.resolve({ local: 'galeria' });
     for (const f of arquivos) {
       if (tRef.current.fotos.length >= MAX_FOTOS) { setErros([`O limite é de ${MAX_FOTOS} fotos.`]); break; }
       setProcessando('Processando foto…');
@@ -211,8 +236,13 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
         const chave = `${id}:foto:${uuid()}`;
         await db.put('arquivos', { chave, treinamentoId: id, tipo: 'foto', blob });
         addUrl(chave, blob);
-        tRef.current = { ...tRef.current, fotos: [...tRef.current.fotos, chave] };
-        alterar(prev => ({ fotos: prev.fotos.includes(chave) ? prev.fotos : [...prev.fotos, chave] }));
+        // A foto aparece na hora; o local entra quando o GPS responder (até ~10 s)
+        const info = { em: origem === 'camera' ? Date.now() : (f.lastModified || Date.now()), local: 'aguardando' };
+        tRef.current = { ...tRef.current, fotos: [...tRef.current.fotos, chave], fotosInfo: { ...(tRef.current.fotosInfo || {}), [chave]: info } };
+        alterar(prev => ({ fotos: prev.fotos.includes(chave) ? prev.fotos : [...prev.fotos, chave], fotosInfo: { ...(prev.fotosInfo || {}), [chave]: info } }));
+        local.then(g => alterar(prev => (prev.fotos.includes(chave)
+          ? { fotosInfo: { ...(prev.fotosInfo || {}), [chave]: { ...((prev.fotosInfo || {})[chave] || info), ...g } } }
+          : {})));
       } catch (err) {
         console.error(err);
         setErros(['Não foi possível salvar a foto. Tente de novo.']);
@@ -221,7 +251,7 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
     setProcessando('');
   }
   async function removerFoto(chave) {
-    alterar(prev => ({ fotos: prev.fotos.filter(c => c !== chave) }));
+    alterar(prev => { const fi = { ...(prev.fotosInfo || {}) }; delete fi[chave]; return { fotos: prev.fotos.filter(c => c !== chave), fotosInfo: fi }; });
     tirarUrl(chave);
     await db.del('arquivos', chave);
   }
@@ -431,16 +461,18 @@ export default function Editor({ id, listas, aoVoltar, aoFinalizar, api = null, 
               {ROTEIRO_FOTOS.map(([tit, desc]) => <li key={tit}><b>{tit}</b> <span>{desc}</span></li>)}
             </ol>
             <p className="dica">Celular na <b>horizontal</b>, luz atrás de quem fotografa, sem zoom. Rostos visíveis; não fotografe documentos nem CPF.</p>
+            <p className="dica"><Icone nome="local" tamanho="16" /> Pela câmera, o app registra a <b>hora e o local</b> de cada foto, como prova do treinamento. Se o celular pedir, toque em <b>Permitir</b>.</p>
             <div className="dois">
               <button type="button" className="btn prim" disabled={t.fotos.length >= MAX_FOTOS || !!processando} onClick={() => camRef.current.click()}><Icone nome="camera" />Tirar foto</button>
               <button type="button" className="btn" disabled={t.fotos.length >= MAX_FOTOS || !!processando} onClick={() => galRef.current.click()}><Icone nome="imagem" />Galeria</button>
             </div>
-            <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { const fs = e.target.files; adicionarFotos(fs).finally(() => { e.target.value = ''; }); }} />
-            <input ref={galRef} type="file" accept="image/*" multiple hidden onChange={e => { const fs = e.target.files; adicionarFotos(fs).finally(() => { e.target.value = ''; }); }} />
+            <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { const fs = e.target.files; adicionarFotos(fs, 'camera').finally(() => { e.target.value = ''; }); }} />
+            <input ref={galRef} type="file" accept="image/*" multiple hidden onChange={e => { const fs = e.target.files; adicionarFotos(fs, 'galeria').finally(() => { e.target.value = ''; }); }} />
             <div className="grade">
               {t.fotos.map((c, i) => (
                 <figure key={c}>
                   {urls[c] && <img src={urls[c]} alt={`Foto ${i + 1}`} />}
+                  {legendaFoto((t.fotosInfo || {})[c]) && <figcaption>{legendaFoto((t.fotosInfo || {})[c])}</figcaption>}
                   <button type="button" className="x" aria-label={`Remover foto ${i + 1}`} onClick={() => removerFoto(c)}><Icone nome="fechar" tamanho="20" /></button>
                 </figure>
               ))}

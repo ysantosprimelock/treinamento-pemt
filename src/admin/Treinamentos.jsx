@@ -14,6 +14,44 @@ export function totais(lista) {
   return { turmas: lista.length, ops, aval, apr, pct: aval ? Math.round((apr / aval) * 100) : null, drive: lista.filter(t => t.drive_status === 'erro').length };
 }
 
+// Confere se um PDF recebido (lista de presença, comprovante ou certificado) é idêntico ao original:
+// calcula o SHA-256 aqui no navegador (o arquivo não é enviado) e procura no banco.
+function ConferirDocumento({ api }) {
+  const [res, setRes] = useState(null);
+  async function conferir(arquivo) {
+    if (!arquivo) return;
+    setRes({ carregando: true, nome: arquivo.name });
+    try {
+      const h = await crypto.subtle.digest('SHA-256', await arquivo.arrayBuffer());
+      const sha = [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+      setRes({ nome: arquivo.name, achados: await api.conferirDocumento(sha) });
+    } catch (e) {
+      setRes({ nome: arquivo.name, erro: e.message });
+    }
+  }
+  return (
+    <>
+      <label className="btn">Conferir documento
+        <input type="file" accept="application/pdf" hidden onChange={e => { conferir(e.target.files[0]); e.target.value = ''; }} />
+      </label>
+      {res && (
+        <div className={`aviso conferir-res ${res.achados && res.achados.length ? 'bom' : res.carregando ? 'atencao' : ''}`} role="status" style={{ flexBasis: '100%' }}>
+          {res.carregando && <p>Conferindo <b>{res.nome}</b>…</p>}
+          {res.erro && <p>Não foi possível conferir: {res.erro}</p>}
+          {res.achados && res.achados.length > 0 && <>
+            <b>Documento original: idêntico ao emitido pelo sistema.</b>
+            {res.achados.map((a, i) => <p key={i}>{a.tipo}{a.nome ? ` de ${a.nome}` : ''} · {a.cliente} · {fmtData(a.data)} · <a href={`#/treinamentos/${a.treinamento_id}`}>abrir treinamento</a></p>)}
+          </>}
+          {res.achados && res.achados.length === 0 && <>
+            <b>Não confere.</b>
+            <p><b>{res.nome}</b> não é idêntico a nenhum documento registrado. Pode ter sido alterado, ou ser anterior a esta conferência (treinamentos enviados antes da versão 7.1 não têm registro).</p>
+          </>}
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function Treinamentos({ api, instrutores }) {
   const [filtros, setFiltros] = useState({ de: diasAtras(90), ate: hoje(), instrutor_id: '', busca: '' });
   const [lista, setLista] = useState(null);
@@ -49,7 +87,10 @@ export default function Treinamentos({ api, instrutores }) {
     <section className="adm-pagina">
       <div className="adm-topo">
         <h1>Treinamentos realizados</h1>
-        <button type="button" className="btn" onClick={exportar} disabled={!lista || !lista.length}>Exportar planilha (CSV)</button>
+        <div className="adm-botoes">
+          <ConferirDocumento api={api} />
+          <button type="button" className="btn" onClick={exportar} disabled={!lista || !lista.length}>Exportar planilha (CSV)</button>
+        </div>
       </div>
       <form className="adm-busca" onSubmit={e => { e.preventDefault(); buscar(); }}>
         <label>De<input type="date" value={filtros.de} onChange={set('de')} /></label>

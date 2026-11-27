@@ -1,7 +1,7 @@
 {
   "name": "treinamento-pemt",
   "private": true,
-  "version": "7.0.0",
+  "version": "7.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,9 +13,11 @@
     "test:admin": "esbuild testes/admin.test.jsx --bundle --platform=node --format=esm --jsx=automatic --outfile=testes/.admin.bundle.mjs --external:jsdom --external:fake-indexeddb --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\" && node testes/.admin.bundle.mjs",
     "test:banco": "node supabase/testes/banco.test.mjs",
     "test:push": "node supabase/testes/push.test.mjs",
-    "test:tudo": "npm test && npm run test:nuvem && npm run test:telas && npm run test:agenda && npm run test:admin && npm run test:banco && npm run test:push && node testes/leitor.test.mjs",
+    "test:tudo": "npm test && npm run test:nuvem && npm run test:telas && npm run test:agenda && npm run test:admin && npm run test:banco && npm run test:push && npm run test:instrutor && npm run test:appscript && node testes/leitor.test.mjs",
     "test:nuvem": "node testes/nuvem.test.mjs",
-    "test:sql10": "bash supabase/testes/rodar-sql10.sh"
+    "test:sql": "bash supabase/testes/rodar-sql.sh",
+    "test:instrutor": "node supabase/testes/instrutor.test.mjs",
+    "test:appscript": "node testes/appscript.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

@@ -3,6 +3,17 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { fmtData, fmtDataHoraIso, fmtCpf, hora, lugar, resultado, somarAnos, MODO, baixarCsv, Janela, Erro } from './comum.jsx';
 import { fabricantesDe, maquinasDe } from './Treinamentos.jsx';
+import { urlApp } from './Agenda.jsx';
+
+// Prova documental (SQL 11): legenda de cada foto
+function evidenciaFoto(f) {
+  if (!f.local_status) return null;
+  const h = f.tirada_em ? fmtDataHoraIso(f.tirada_em) : '';
+  if (f.local_status === 'ok' && f.lat != null) {
+    return <>{h} · <a href={`https://www.google.com/maps?q=${f.lat},${f.lng}`} target="_blank" rel="noopener">{f.lat.toFixed(5)}, {f.lng.toFixed(5)}</a>{f.precisao_m ? ` (±${Math.round(f.precisao_m)} m)` : ''}</>;
+  }
+  return `${h} · ${f.local_status === 'galeria' ? 'da galeria (sem local)' : f.local_status === 'negada' ? 'local não autorizado' : 'local indisponível'}`;
+}
 
 const LETRAS = ['A', 'B', 'C', 'D', 'E', 'F'];
 // Campos mostrados na seção de auditoria com nome claro (os demais aparecem com o nome da coluna)
@@ -148,6 +159,7 @@ export default function Treinamento({ api, id, avisar }) {
         <div><dt>Fabricantes</dt><dd>{fabs.join(' / ') || '—'}</dd></div>
         <div><dt>Máquinas</dt><dd>{maqs.join(' / ') || '—'}</dd></div>
         <div><dt>E-mails do cliente</dt><dd>{t.email_cliente || 'não informado'}</dd></div>
+        {t.inicio_em && <div><dt>Registro no aparelho</dt><dd>{fmtDataHoraIso(t.inicio_em)} a {fmtDataHoraIso(t.fim_em)}</dd></div>}
         <div><dt>Recebido pelo servidor</dt><dd>{fmtDataHoraIso(t.enviado_em)}</dd></div>
         <div><dt>Drive</dt><dd>{t.drive_status === 'ok' ? `copiado em ${fmtDataHoraIso(t.drive_processado_em)}` : t.drive_status === 'erro' ? `erro: ${t.drive_erro || ''}` : t.drive_status || '—'}</dd></div>
         <div className="largo"><dt>Agendamento</dt><dd>
@@ -160,9 +172,12 @@ export default function Treinamento({ api, id, avisar }) {
       {d.fotos.length === 0 ? <p className="dica">Sem fotos.</p> : (
         <div className="adm-fotos">
           {d.fotos.map(f => (
-            <button type="button" key={f.storage_path} className="adm-foto" onClick={() => urls[f.storage_path] && setFoto(f)} aria-label={`Abrir foto ${f.ordem}`}>
-              {urls[f.storage_path] ? <img src={urls[f.storage_path]} alt={`Foto ${f.ordem}`} loading="lazy" /> : <span>Foto {f.ordem}</span>}
-            </button>
+            <figure key={f.storage_path} className="adm-foto-ev">
+              <button type="button" className="adm-foto" onClick={() => urls[f.storage_path] && setFoto(f)} aria-label={`Abrir foto ${f.ordem}`}>
+                {urls[f.storage_path] ? <img src={urls[f.storage_path]} alt={`Foto ${f.ordem}`} loading="lazy" /> : <span>Foto {f.ordem}</span>}
+              </button>
+              {evidenciaFoto(f) && <figcaption>{evidenciaFoto(f)}</figcaption>}
+            </figure>
           ))}
         </div>
       )}
@@ -185,7 +200,9 @@ export default function Treinamento({ api, id, avisar }) {
                     <td data-rotulo="Função">{p.funcao || '—'}</td>
                     <td className="nowrap" data-rotulo="Prova">{av ? MODO[av.modo] || av.modo : '—'}</td>
                     <td data-rotulo="Resultado"><span className={`situ ${r.cls}`}>{r.txt}</span>{r.det ? <small>{r.det}</small> : null}</td>
-                    <td className="nowrap" data-rotulo="Validade">{av && av.aprovado ? fmtData(somarAnos(t.data_treinamento, 2)) : '—'}</td>
+                    <td className="nowrap" data-rotulo="Validade">{av && av.aprovado ? fmtData(somarAnos(t.data_treinamento, 2)) : '—'}
+                      {p.codigo_verificacao && p.aprovado !== false && <small><a href={`${urlApp()}?v=${p.codigo_verificacao}`} target="_blank" rel="noopener" title="Página de verificação do certificado">{p.codigo_verificacao.replace(/(.{4})(?=.)/g, '$1-')}</a></small>}
+                    </td>
                     <td className="adm-assin" data-rotulo="Assinatura">{urls[p.assinatura_path] ? <img src={urls[p.assinatura_path]} alt={`Assinatura de ${p.nome}`} /> : <small>—</small>}</td>
                     <td className="adm-acoes">
                       {comp && <a className="btn peq" href={comp} target="_blank" rel="noopener">Comprovante</a>}

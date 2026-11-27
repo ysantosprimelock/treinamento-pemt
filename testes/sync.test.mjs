@@ -90,9 +90,15 @@ const upPdf = sb.uploads.find(u => u.caminho === 'U1/T1/lista-presenca.pdf');
 ok(upPdf && upPdf.tipo === 'application/pdf', 'PDF enviado em U1/T1/lista-presenca.pdf');
 const docPdf = await PDFDocument.load(new Uint8Array(await upPdf.blob.arrayBuffer()));
 ok(docPdf.getPageCount() === 2, 'PDF válido com 2 páginas (lista + fotos)');
-ok(sb.uploads.findIndex(u => u.caminho.endsWith('.pdf')) < sb.uploads.length && sb.rpcs.length === 1, 'PDF sobe antes do registro no banco');
-const p = sb.rpcs[0].args.p;
-ok(sb.rpcs.length === 1 && sb.rpcs[0].nome === 'registrar_treinamento', 'registrar_treinamento chamado 1 vez');
+const registros = () => sb.rpcs.filter(x => x.nome === 'registrar_treinamento');
+ok(sb.uploads.findIndex(u => u.caminho.endsWith('.pdf')) < sb.uploads.length && registros().length === 1 && sb.rpcs[0].nome === 'registrar_treinamento', 'PDF sobe antes do registro no banco');
+const p = registros()[0].args.p;
+ok(registros().length === 1, 'registrar_treinamento chamado 1 vez');
+const ev1 = sb.rpcs.find(x => x.nome === 'registrar_evidencias' && x.args.p.id === 'T1');
+ok(sb.rpcs.findIndex(x => x.nome === 'registrar_evidencias') > sb.rpcs.findIndex(x => x.nome === 'registrar_treinamento'), 'evidências enviadas depois do registro');
+const { sha256 } = await import('../src/lib/sync.js');
+ok(ev1 && ev1.args.p.lista_sha256 === await sha256(upPdf.blob), 'evidências: SHA-256 da lista de presença confere com o PDF enviado');
+ok(ev1 && ev1.args.p.fotos.length === 3 && ev1.args.p.fotos.every((f, i) => f.path === p.fotos[i] && f.local === 'indisponivel'), 'evidências: uma por foto, nos mesmos caminhos do registro (sem local = indisponível)');
 ok(JSON.stringify(p.fotos) === JSON.stringify(['U1/T1/fotos/01.jpg', 'U1/T1/fotos/02.jpg', 'U1/T1/fotos/03.jpg']), 'caminhos das fotos no padrão do banco: ' + p.fotos[0]);
 ok(p.participantes[1].assinatura_path === 'U1/T1/assinaturas/02.png' && p.participantes[0].cpf === '529.982.247-25', 'caminhos das assinaturas e CPF corretos');
 ok(p.cliente === 'ACME' && p.id === 'T1' && typeof p.criado_no_aparelho_em === 'string', 'payload limpo (cliente sem espaços, id, data do aparelho)');
@@ -153,7 +159,7 @@ console.log('8) Envio simultâneo');
 await criarTreinamento('T8', 'U1');
 const [a, b] = await Promise.all([sync.sincronizar({ ignorarEspera: true }), sync.sincronizar({ ignorarEspera: true })]);
 ok([a.msg, b.msg].includes('Envio já em andamento.'), 'segunda chamada simultânea não duplica o envio');
-ok(sb.rpcs.filter(x => x.args.p.id === 'T8').length === 1, 'T8 registrado uma única vez');
+ok(sb.rpcs.filter(x => x.nome === 'registrar_treinamento' && x.args.p.id === 'T8').length === 1, 'T8 registrado uma única vez');
 
 console.log('9) Limpeza de enviados antigos');
 relogio += 8 * 24 * 60 * 60 * 1000;
@@ -235,6 +241,27 @@ if (txtComp) {
 ok(!pp.participantes.some(x => 'aprovado' in x), 'payload sem campo "aprovado" solto (o banco decide)');
 const t1Antigo = sb.rpcs.find(x => x.args.p.id === 'T2').args.p;
 ok(t1Antigo.participantes.every(x => !('avaliacao' in x)), 'treinamento sem prova (versão antiga) segue sem avaliação');
+
+console.log('9d) Prova documental: horários e local das fotos na lista de presença');
+{
+  const { gerarListaPresenca, textoRegistro, legendaFotoPdf } = await import('../src/lib/pdf.js');
+  const inicio = Date.parse('2026-11-26T11:02:00Z'), fim = Date.parse('2026-11-26T14:40:00Z'); // 08:02 e 11:40 em Fortaleza
+  ok(textoRegistro({ data: '2026-11-26', inicio, fim }) === 'registro aberto às 08:02 e finalizado às 11:40', 'texto do horário do registro (fuso de Fortaleza)');
+  ok(textoRegistro({ data: '2026-11-26', inicio: Date.parse('2026-11-25T21:00:00Z'), fim }) === 'registro aberto às 25/11 18:00 e finalizado às 11:40', 'aberto em outro dia: mostra o dia');
+  ok(legendaFotoPdf({ em: inicio, local: 'ok', lat: -3.731912, lng: -38.526701, precisao: 12 }, '2026-11-26') === '08:02 · -3.73191, -38.52670 (±12 m)', 'legenda com coordenadas');
+  ok(legendaFotoPdf({ em: inicio, local: 'negada' }, '2026-11-26').endsWith('localização não autorizada'), 'legenda quando o instrutor negou a localização');
+  const fotosB = [fx('foto-1.jpg'), fx('foto-2.jpg'), fx('foto-3.jpg')];
+  const bytes = await gerarListaPresenca({ id: 'X', cliente: 'ACME', cidade: 'FORTALEZA', uf: 'CE', data: '2026-11-26', instrutor: 'INSTRUTOR', fabricantes: ['Genie'], maquinas: ['GS-1930'],
+    operadores: [{ nome: 'JOSE DA SILVA', cpf: '529.982.247-25', aprovado: true }], inicio, fim,
+    fotosInfo: [{ em: inicio, local: 'ok', lat: -3.731912, lng: -38.526701, precisao: 12 }, { em: inicio, local: 'galeria' }, null] },
+    [fx('assinatura-1.png')], fotosB, LOGO, new Date(fim));
+  const arq = new URL('./.lista-evidencias.pdf', import.meta.url);
+  fs.writeFileSync(arq, bytes);
+  const { execFileSync } = await import('node:child_process');
+  const txt = execFileSync('pdftotext', [arq.pathname, '-']).toString();
+  ok(txt.includes('registro aberto às 08:02 e finalizado às 11:40'), 'PDF: horário do registro na linha da data');
+  ok(txt.includes('Foto 1: 08:02 · -3.73191, -38.52670 (±12 m)') && txt.includes('Foto 2: 08:02 · da galeria'), 'PDF: legenda com hora e local em cada foto');
+}
 
 console.log('10) Classificação de erros');
 ok(classificarErro({ message: 'TypeError: Failed to fetch' }).tipo === 'rede', 'Failed to fetch = rede');

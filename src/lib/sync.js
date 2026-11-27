@@ -9,6 +9,13 @@ import { listaEmails } from './util.js';
 import { garantirProva, resultadoFinal } from '../prova/index.js';
 
 const pad2 = n => String(n).padStart(2, '0');
+const iso = ms => (ms ? new Date(ms).toISOString() : null);
+
+// "Impressão digital" (SHA-256) de um arquivo: confere depois se o PDF é idêntico ao enviado
+export async function sha256(blob) {
+  const h = await globalThis.crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
 const MINUTO = 60 * 1000;
 
 export function classificarErro(err) {
@@ -64,6 +71,7 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
       jaNoServidor = r && !r.error ? r.data : null;
     } catch { /* sem resposta: segue o envio normal (registrar_treinamento também não duplica) */ }
     if (jaNoServidor) {
+      await enviarEvidencias(t, base, arquivos, destino);
       await vincularAgenda(t);
       return marcarEnviado(t);
     }
@@ -146,7 +154,8 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
       const bytes = await gerarListaPresenca({
         id: t.id, cliente: t.cliente.trim(), cidade: t.cidade.trim(), uf: t.uf, data: t.data,
         instrutor: instrutor.nome, fabricantes: t.fabricantes, maquinas: t.maquinas,
-        operadores: t.operadores.map((o, i) => ({ nome: o.nome.trim(), cpf: o.cpf, aprovado: finais[i] === null ? undefined : finais[i] }))
+        operadores: t.operadores.map((o, i) => ({ nome: o.nome.trim(), cpf: o.cpf, aprovado: finais[i] === null ? undefined : finais[i] })),
+        inicio: t.criadoEm, fim: t.finalizadoEm, fotosInfo: t.fotos.map(c => (t.fotosInfo || {})[c] || null)
       }, assinBytes, fotosBytes, logoCache, new Date(agora()));
       pdf = { chave: `${t.id}:pdf`, treinamentoId: t.id, tipo: 'pdf', blob: new Blob([bytes], { type: 'application/pdf' }) };
       await db.put('arquivos', pdf);
@@ -171,8 +180,42 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
     if (error) throw error;
     if (!data || data.ok !== true) throw new Error('Resposta inesperada do servidor.');
 
+    await enviarEvidencias(t, base, arquivos, destino);
     await vincularAgenda(t);
     await marcarEnviado(t);
+  }
+
+  // Prova documental (SQL 11): abertura/finalização, hora e local das fotos e SHA-256 dos PDFs que ESTE
+  // aparelho enviou. O banco grava uma única vez. Falha de rede/sessão: tenta de novo depois (nada duplica).
+  // Banco sem o SQL 11 ou outra recusa: não impede o envio do treinamento.
+  async function enviarEvidencias(t, base, arquivos, destino) {
+    const info = t.fotosInfo || {};
+    const fotos = t.fotos.map((c, i) => {
+      const a = arquivos[c];
+      if (!a) return null;
+      const f = info[c] || {};
+      return {
+        path: destino(a, 'fotos', `${base}fotos/${pad2(i + 1)}.jpg`), em: iso(f.em),
+        local: ['ok', 'negada', 'indisponivel', 'galeria'].includes(f.local) ? f.local : 'indisponivel',
+        ...(f.local === 'ok' ? { lat: f.lat, lng: f.lng, precisao: f.precisao } : {})
+      };
+    }).filter(Boolean);
+    const pdf = await db.get('arquivos', `${t.id}:pdf`);
+    const lista_sha256 = pdf && pdf.enviadoPath === `${base}lista-presenca.pdf` ? await sha256(pdf.blob) : null;
+    const comprovantes = [];
+    for (let i = 0; i < t.operadores.length; i++) {
+      const comp = await db.get('arquivos', `${t.id}:comp:${t.operadores[i].k}`);
+      const caminho = `${base}provas/${pad2(i + 1)}.pdf`;
+      if (comp && comp.enviadoPath === caminho) comprovantes.push({ path: caminho, sha256: await sha256(comp.blob) });
+    }
+    const { error } = await supabase.rpc('registrar_evidencias', {
+      p: { id: t.id, inicio_em: iso(t.criadoEm), fim_em: iso(t.finalizadoEm), lista_sha256, fotos, comprovantes }
+    });
+    if (error) {
+      const c = classificarErro(error);
+      if (c.tipo === 'rede' || c.tipo === 'sessao') throw error;
+      console.warn('Evidências não registradas:', error.message || error);
+    }
   }
 
   // Treinamento iniciado a partir de um agendamento: avisa o banco (o agendamento vira "realizado").

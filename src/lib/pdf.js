@@ -115,9 +115,30 @@ function rodape(pag, ctx) {
 
 function dataBR(iso) { return iso ? iso.split('-').reverse().join('/') : ''; }
 
+// Horários em Fortaleza (o fuso do formulário). Mesmo dia do treinamento: só a hora; senão, dia e hora.
+const fmtFor = (ms, op) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Fortaleza', ...op }).format(new Date(ms));
+const diaFor = ms => fmtFor(ms, { year: 'numeric', month: '2-digit', day: '2-digit' }).split('/').reverse().join('-');
+function quandoCurto(ms, dataIso) {
+  const h = fmtFor(ms, { hour: '2-digit', minute: '2-digit' });
+  return diaFor(ms) === dataIso ? h : `${fmtFor(ms, { day: '2-digit', month: '2-digit' })} ${h}`;
+}
+export function textoRegistro(d) {
+  if (!d.inicio || !d.fim) return '';
+  return `registro aberto às ${quandoCurto(d.inicio, d.data)} e finalizado às ${quandoCurto(d.fim, d.data)}`;
+}
+export function legendaFotoPdf(info, dataIso) {
+  if (!info) return '';
+  const h = info.em ? quandoCurto(info.em, dataIso) : '';
+  if (info.local === 'ok' && typeof info.lat === 'number') return `${h} · ${info.lat.toFixed(5)}, ${info.lng.toFixed(5)}${info.precisao ? ` (±${info.precisao} m)` : ''}`;
+  if (info.local === 'galeria') return `${h} · da galeria (sem localização)`;
+  if (info.local === 'negada') return `${h} · localização não autorizada`;
+  return `${h} · localização indisponível`;
+}
+
 /**
  * @param {object} d  { id, cliente, cidade, uf, data (AAAA-MM-DD), instrutor, fabricantes[], maquinas[],
- *                      operadores: [{ nome, cpf, aprovado? (true/false; ausente = sem prova) }] }
+ *                      operadores: [{ nome, cpf, aprovado? (true/false; ausente = sem prova) }],
+ *                      inicio?, fim? (ms: abertura e finalização do registro), fotosInfo? [{ em, local, lat, lng, precisao }] }
  * @param {Uint8Array[]} assinaturas  PNGs, na mesma ordem dos operadores
  * @param {Uint8Array[]} fotos        JPEGs
  * @param {Uint8Array|null} logo      PNG da logo
@@ -153,7 +174,7 @@ export async function gerarListaPresenca(d, assinaturas, fotos, logo, quando = n
     ['Equipamento/Fabricante:', `${d.maquinas.join(' / ')}  —  ${d.fabricantes.map(f => f.toLocaleUpperCase('pt-BR')).join(' / ')}`],
     ['Cliente:', d.cliente],
     ['Local:', `${d.cidade} - ${d.uf}`],
-    ['Data:', dataBR(d.data)],
+    ['Data:', textoRegistro(d) ? `${dataBR(d.data)}  —  ${textoRegistro(d)}` : dataBR(d.data)],
     ['Carga Horária Total:', DOC.cargaHoraria]
   ];
 
@@ -201,7 +222,13 @@ export async function gerarListaPresenca(d, assinaturas, fotos, logo, quando = n
       const cx = M + (i % cols) * cw;
       const cy = y - Math.floor(i / cols) * ch;
       caixa(pag, cx, cy, cw, ch);
-      imagemNaCaixa(pag, img, cx, cy, cw, ch, 5);
+      const leg = legendaFotoPdf((d.fotosInfo || [])[i], d.data);
+      if (leg) {
+        imagemNaCaixa(pag, img, cx, cy, cw, ch - 13, 5);
+        texto(pag, ctx, `Foto ${i + 1}: ${leg}`, cx, cy - ch + 13, cw, 13, { tam: 7, al: 'center', cor: CINZA_TXT, min: 5 });
+      } else {
+        imagemNaCaixa(pag, img, cx, cy, cw, ch, 5);
+      }
     });
     rodape(pag, ctx);
   }

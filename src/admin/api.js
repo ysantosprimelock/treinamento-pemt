@@ -25,19 +25,19 @@ export function traduzirErro(e) {
   return x;
 }
 
-// Erro da função enviar-push em texto claro
-export async function erroDaFuncao(e) {
+// Erro de uma Edge Function em texto claro
+export async function erroDaFuncao(e, funcao = 'enviar-push', descricao = 'de avisos') {
   const nome = e && e.name;
   if (nome === 'FunctionsHttpError' && e.context) {
     const status = e.context.status;
     let corpo = null;
     try { corpo = await e.context.json(); } catch { /* sem corpo JSON */ }
-    if (status === 404) return new Error('A função de avisos (enviar-push) ainda não está instalada no Supabase.');
+    if (status === 404) return new Error(`A função ${descricao} (${funcao}) ainda não está instalada no Supabase.`);
     if (corpo && (corpo.erro || corpo.message || corpo.msg)) return new Error(corpo.erro || corpo.message || corpo.msg);
-    return new Error(`A função de avisos respondeu com erro ${status}.`);
+    return new Error(`A função ${descricao} respondeu com erro ${status}.`);
   }
   if (nome === 'FunctionsFetchError' || nome === 'FunctionsRelayError') {
-    return new Error('Não foi possível falar com a função de avisos. Confira se ela está instalada no Supabase.');
+    return new Error(`Não foi possível falar com a função ${descricao} (${funcao}). Confira se ela está instalada no Supabase.`);
   }
   return traduzirErro(e);
 }
@@ -102,6 +102,18 @@ export function criarApi(sb) {
       for (const x of data || []) out[x.path] = x.error ? null : x.signedUrl;
       return out;
     },
+
+    // Instrutores sem depender de e-mail (função gerenciar-instrutor):
+    // { acao: 'criar', nome, login } | { acao: 'senha', usuario_id } | { acao: 'ativo', usuario_id, ativo }
+    instrutor: async corpo => {
+      const { data, error } = await sb.functions.invoke('gerenciar-instrutor', { body: corpo });
+      if (error) throw await erroDaFuncao(error, 'gerenciar-instrutor', 'de instrutores');
+      if (data && data.erro) throw new Error(data.erro);
+      return data;
+    },
+
+    // PDF recebido é idêntico ao original? (pelo SHA-256)
+    conferirDocumento: sha => rpc('admin_conferir_documento', { p_sha: sha }),
 
     // Aviso no celular dos instrutores (função enviar-push)
     avisar: async ({ usuarios, titulo, corpo, url, tag }) => {

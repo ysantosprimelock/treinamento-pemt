@@ -139,3 +139,30 @@ Antes: rodar `supabase/10_rascunhos_nuvem.sql` no SQL Editor. A última consulta
 - [ ] Storage: tentar substituir uma foto de treinamento já enviado (pelo app ou API) é recusado.
 
 O que a sincronização **não** faz: o que foi feito num aparelho sem internet só chega à nuvem quando ele se conectar de novo. O indicador no topo mostra até onde está salvo.
+
+## Versão 7.1: certificado verificável, prova documental e instrutores pelo painel
+
+Instalar nesta ordem (cada passo funciona sozinho; o app continua funcionando se algum faltar):
+
+1. **SQL 11** — SQL Editor → colar `supabase/11_evidencias_verificacao.sql` inteiro → Run. A última consulta mostra `operadores` = `com_codigo` (todos ganharam código) e `true | true`.
+2. **Função `gerenciar-instrutor`** — Edge Functions → **Deploy a new function** → **Via Editor** → nome `gerenciar-instrutor` → apagar o exemplo, colar `supabase/functions/gerenciar-instrutor/index.ts` → Deploy. Não precisa de segredo novo.
+   - Se, ao criar um instrutor, aparecer "Função sem a chave secreta", adicione em Edge Functions → Secrets: `SB_SECRET_KEY` = a mesma chave secreta (sb_secret_…) que está no Apps Script.
+3. **Apps Script** — abrir "Sincronizar Drive - Treinamento PEMT" → selecionar todo o `Código.gs` → colar `apps-script/Codigo.gs` → salvar. Rodar `testarCertificado()` uma vez (autoriza o acesso ao serviço do QR).
+4. **Modelo do certificado (Slides)** — abrir "Modelo Certificado - Kimtech":
+   - inserir uma **caixa quadrada** (Inserir → Forma → Retângulo) de uns 3 × 3 cm onde o QR deve ficar, escrever dentro exatamente `{{QR_CODE}}`;
+   - perto dela, uma caixa de texto: `Verifique a autenticidade: {{CODIGO}}` (fonte pequena).
+   - Sem essas caixas, os certificados continuam saindo como antes.
+5. **Publicar o app** (GitHub Desktop → Commit → Push).
+
+### Teste da versão 7.1
+
+- [ ] Painel → Instrutores → **Novo instrutor** → aparece a senha provisória → **Copiar mensagem para o instrutor**.
+- [ ] No celular, entrar com esse login e a senha provisória → o app pede **Crie a sua senha** → depois entra normal.
+- [ ] Painel → **Nova senha** e **Desativar** / **Reativar** num instrutor de teste (desativado não consegue entrar).
+- [ ] Treinamento de teste → fotos pela **câmera**: o celular pede a localização → **Permitir**. Cada foto mostra a hora e "local registrado".
+- [ ] Enviar → a lista de presença em PDF mostra "registro aberto às … e finalizado às …" e a legenda de cada foto com hora e coordenadas.
+- [ ] Painel → abrir o treinamento: fotos com hora/local (link para o mapa) e o **código** de cada operador.
+- [ ] Aguardar o e-mail: o certificado tem o **QR**. Apontar a câmera do celular → abre a página **Certificado válido**.
+- [ ] Painel → Treinamentos → **Conferir documento** → escolher a lista de presença ou um certificado recebido → "Documento original". Alterar o PDF (ex.: imprimir em PDF de novo) → "Não confere".
+
+**Limites honestos:** a localização depende da permissão e do GPS do celular (foto da galeria não leva localização); a conferência por hash vale para documentos gerados a partir desta versão; o QR é gerado pelo serviço público QuickChart (se ele falhar, o certificado sai com o código escrito e a verificação continua funcionando pela página).
