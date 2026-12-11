@@ -242,14 +242,34 @@ ok(!pp.participantes.some(x => 'aprovado' in x), 'payload sem campo "aprovado" s
 const t1Antigo = sb.rpcs.find(x => x.args.p.id === 'T2').args.p;
 ok(t1Antigo.participantes.every(x => !('avaliacao' in x)), 'treinamento sem prova (versão antiga) segue sem avaliação');
 
-console.log('9d) Prova documental: horários e local das fotos na lista de presença');
+console.log('9c) "Haverá prova?" = Não (só prática)');
+{
+  await criarTreinamento('SP1', 'U1', 3, 3);
+  const sp = await db.get('treinamentos', 'SP1');
+  // Resultados de prova lançados antes de trocar para "Não" são desconsiderados; um operador reprovado na prática
+  await db.put('treinamentos', { ...sp, comProva: false,
+    provas: { op0: { modo: 'papel', provaId: 'PEMT-1', respostas: resp6, acertos: 6, total: 10, aprovado: false, em: relogio } },
+    decisoes: { op0: { aprovado: false, em: relogio } },
+    decisoesPratica: { op2: { aprovado: false, em: relogio } } });
+  const upSp = sb.uploads.length;
+  await sync.sincronizar({ ignorarEspera: true });
+  ok((await db.get('treinamentos', 'SP1')).status === 'enviado', 'sem prova: envia e registra');
+  const ps = sb.rpcs.find(x => x.nome === 'registrar_treinamento' && x.args.p.id === 'SP1').args.p;
+  const av = ps.participantes.map(x => x.avaliacao);
+  ok(av.every(a => a && a.modo === 'instrutor' && typeof a.em === 'string'), 'sem prova: cada operador vai como decisão do instrutor');
+  ok(av[0].decisao_instrutor === true && av[1].decisao_instrutor === true && av[2].decisao_instrutor === false, 'sem prova: aprovados na prática, exceto quem o instrutor reprovou (resultados de prova antigos ignorados)');
+  ok(!sb.uploads.slice(upSp).some(u => /\/provas\//.test(u.caminho)), 'sem prova: nenhum comprovante de prova');
+}
+
+console.log('9d) Prova documental: horários das fotos na lista de presença (sem localização)');
 {
   const { gerarListaPresenca, textoRegistro, legendaFotoPdf } = await import('../src/lib/pdf.js');
   const inicio = Date.parse('2026-11-26T11:02:00Z'), fim = Date.parse('2026-11-26T14:40:00Z'); // 08:02 e 11:40 em Fortaleza
   ok(textoRegistro({ data: '2026-11-26', inicio, fim }) === 'registro aberto às 08:02 e finalizado às 11:40', 'texto do horário do registro (fuso de Fortaleza)');
   ok(textoRegistro({ data: '2026-11-26', inicio: Date.parse('2026-11-25T21:00:00Z'), fim }) === 'registro aberto às 25/11 18:00 e finalizado às 11:40', 'aberto em outro dia: mostra o dia');
-  ok(legendaFotoPdf({ em: inicio, local: 'ok', lat: -3.731912, lng: -38.526701, precisao: 12 }, '2026-11-26') === '08:02 · -3.73191, -38.52670 (±12 m)', 'legenda com coordenadas');
-  ok(legendaFotoPdf({ em: inicio, local: 'negada' }, '2026-11-26').endsWith('localização não autorizada'), 'legenda quando o instrutor negou a localização');
+  ok(legendaFotoPdf({ em: inicio, local: 'camera' }, '2026-11-26') === '08:02', 'legenda: só a hora');
+  ok(legendaFotoPdf({ em: inicio, local: 'ok', lat: -3.731912, lng: -38.526701, precisao: 12 }, '2026-11-26') === '08:02', 'foto antiga com coordenadas: a localização NÃO aparece');
+  ok(legendaFotoPdf({ em: inicio, local: 'galeria' }, '2026-11-26') === '08:02 · da galeria', 'legenda: foto da galeria');
   const fotosB = [fx('foto-1.jpg'), fx('foto-2.jpg'), fx('foto-3.jpg')];
   const bytes = await gerarListaPresenca({ id: 'X', cliente: 'ACME', cidade: 'FORTALEZA', uf: 'CE', data: '2026-11-26', instrutor: 'INSTRUTOR', fabricantes: ['Genie'], maquinas: ['GS-1930'],
     operadores: [{ nome: 'JOSE DA SILVA', cpf: '529.982.247-25', aprovado: true }], inicio, fim,
@@ -260,7 +280,7 @@ console.log('9d) Prova documental: horários e local das fotos na lista de prese
   const { execFileSync } = await import('node:child_process');
   const txt = execFileSync('pdftotext', [arq.pathname, '-']).toString();
   ok(txt.includes('registro aberto às 08:02 e finalizado às 11:40'), 'PDF: horário do registro na linha da data');
-  ok(txt.includes('Foto 1: 08:02 · -3.73191, -38.52670 (±12 m)') && txt.includes('Foto 2: 08:02 · da galeria'), 'PDF: legenda com hora e local em cada foto');
+  ok(/Foto 1: 08:02\b/.test(txt) && !txt.includes('-3.73191') && !/localiza/i.test(txt) && txt.includes('Foto 2: 08:02 · da galeria'), 'PDF: legenda só com a hora de cada foto, sem localização');
 }
 
 console.log('10) Classificação de erros');

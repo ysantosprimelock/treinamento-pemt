@@ -112,6 +112,12 @@ export function criarApi(sb) {
       return data;
     },
 
+    // Cadastro de fabricantes e modelos (SQL 12)
+    catalogo: () => rpc('admin_catalogo'),
+    salvarFabricante: p => rpc('admin_fabricante_salvar', { p }),
+    salvarModelo: p => rpc('admin_modelo_salvar', { p }),
+    excluirCatalogo: (tipo, id) => rpc('admin_catalogo_excluir', { p_tipo: tipo, p_id: id }),
+
     // PDF recebido é idêntico ao original? (pelo SHA-256)
     conferirDocumento: sha => rpc('admin_conferir_documento', { p_sha: sha }),
 

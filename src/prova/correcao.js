@@ -27,3 +27,23 @@ export function resultadoFinal(prova, decisao) {
   if (prova && typeof prova.aprovado === 'boolean') return prova.aprovado;
   return null; // sem resultado ainda
 }
+
+// "Haverá prova?" escolhido no treinamento: true | false | undefined (ainda não escolhido).
+// Treinamentos de versões anteriores que já tinham prova iniciada contam como "sim".
+export function comProva(t) {
+  if (!t) return undefined;
+  if (t.comProva === true || t.comProva === false) return t.comProva;
+  if (t.provaSessao || Object.keys(t.provas || {}).length || Object.keys(t.decisoes || {}).length) return true;
+  return undefined;
+}
+
+// Resultado de um operador no treinamento.
+// Com prova: a regra da prova (decisão do instrutor vale sobre a nota). Sem prova (só prática):
+// aprovado, a não ser que o instrutor marque "Reprovar na prática".
+export function resultadoDoOperador(t, o) {
+  if (comProva(t) === false) {
+    const d = (t.decisoesPratica || {})[o.k];
+    return d && typeof d.aprovado === 'boolean' ? d.aprovado : true;
+  }
+  return resultadoFinal((t.provas || {})[o.k], (t.decisoes || {})[o.k]);
+}

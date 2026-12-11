@@ -195,7 +195,8 @@ function supaEnvio({ erroVinc = null, respVinc = { ok: true } } = {}) {
   const s = {
     rpcs: [],
     auth: { getSession: async () => ({ data: { session: { user: { id: 'U1' } } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { nome: 'JOAQUIM' }, error: null }) }) }) }),
+    // perfis: nome do instrutor; treinamentos: ainda não registrado (o envio confere antes de registrar)
+    from: tabela => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: tabela === 'perfis' ? { nome: 'JOAQUIM' } : null, error: null }) }) }) }),
     storage: { from: () => ({ upload: async c => ({ data: { path: c }, error: null }) }) },
     rpc: async (nome, args) => {
       s.rpcs.push({ nome, args });

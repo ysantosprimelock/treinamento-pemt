@@ -6,7 +6,7 @@
 //  * O mesmo treinamento reenviado nunca duplica (id gerado no aparelho + função idempotente no banco).
 import { BUCKET, DIAS_MANTER_ENVIADOS } from '../config.js';
 import { listaEmails } from './util.js';
-import { garantirProva, resultadoFinal } from '../prova/index.js';
+import { garantirProva, comProva, resultadoDoOperador } from '../prova/index.js';
 
 const pad2 = n => String(n).padStart(2, '0');
 const iso = ms => (ms ? new Date(ms).toISOString() : null);
@@ -99,9 +99,17 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
     // A decisão do instrutor (Aprovar/Reprovar) vale sobre a nota; o comprovante mostra as respostas
     // e a nota reais, com o resultado final, e não menciona a decisão. Quem não fez prova não tem comprovante.
     // Treinamentos finalizados em versões antigas do app não têm "provas": seguem como antes.
-    const provas = t.provas || {};
-    const decisoes = t.decisoes || {};
-    const finais = t.operadores.map(o => resultadoFinal(provas[o.k], decisoes[o.k]));
+    // Sem prova (só prática): cada operador vai como decisão do instrutor (aprovado, ou reprovado na prática).
+    const semProva = comProva(t) === false;
+    const provas = semProva ? {} : (t.provas || {});
+    const decisoes = semProva ? {} : (t.decisoes || {});
+    const finais = t.operadores.map(o => resultadoDoOperador(t, o));
+    if (semProva) {
+      t.operadores.forEach((o, i) => {
+        const d = (t.decisoesPratica || {})[o.k];
+        participantes[i].avaliacao = { modo: 'instrutor', decisao_instrutor: finais[i] === true, em: new Date((d && d.em) || t.finalizadoEm || agora()).toISOString() };
+      });
+    }
     for (let i = 0; i < t.operadores.length; i++) {
       const o = t.operadores[i];
       const r = provas[o.k] && (provas[o.k].modo === 'qr' || provas[o.k].modo === 'papel') ? provas[o.k] : null;
@@ -155,7 +163,7 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
         id: t.id, cliente: t.cliente.trim(), cidade: t.cidade.trim(), uf: t.uf, data: t.data,
         instrutor: instrutor.nome, fabricantes: t.fabricantes, maquinas: t.maquinas,
         operadores: t.operadores.map((o, i) => ({ nome: o.nome.trim(), cpf: o.cpf, aprovado: finais[i] === null ? undefined : finais[i] })),
-        inicio: t.criadoEm, fim: t.finalizadoEm, fotosInfo: t.fotos.map(c => (t.fotosInfo || {})[c] || null)
+        inicio: t.criadoEm, fim: t.finalizadoEm, fotosInfo: t.fotos.map(c => { const f = (t.fotosInfo || {})[c]; return f ? { em: f.em, local: f.local } : null; })
       }, assinBytes, fotosBytes, logoCache, new Date(agora()));
       pdf = { chave: `${t.id}:pdf`, treinamentoId: t.id, tipo: 'pdf', blob: new Blob([bytes], { type: 'application/pdf' }) };
       await db.put('arquivos', pdf);
@@ -195,9 +203,9 @@ export function criarSync({ supabase, db, agora = () => Date.now(), carregarLogo
       if (!a) return null;
       const f = info[c] || {};
       return {
+        // Sem localização: só a hora e se veio da galeria (o banco aceita 'galeria' ou 'indisponivel')
         path: destino(a, 'fotos', `${base}fotos/${pad2(i + 1)}.jpg`), em: iso(f.em),
-        local: ['ok', 'negada', 'indisponivel', 'galeria'].includes(f.local) ? f.local : 'indisponivel',
-        ...(f.local === 'ok' ? { lat: f.lat, lng: f.lng, precisao: f.precisao } : {})
+        local: f.local === 'galeria' ? 'galeria' : 'indisponivel'
       };
     }).filter(Boolean);
     const pdf = await db.get('arquivos', `${t.id}:pdf`);

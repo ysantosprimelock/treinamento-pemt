@@ -5,14 +5,10 @@ import { fmtData, fmtDataHoraIso, fmtCpf, hora, lugar, resultado, somarAnos, MOD
 import { fabricantesDe, maquinasDe } from './Treinamentos.jsx';
 import { urlApp } from './Agenda.jsx';
 
-// Prova documental (SQL 11): legenda de cada foto
+// Prova documental (SQL 11): hora de cada foto. A localização não é mostrada (nem coletada a partir da versão 7.3).
 function evidenciaFoto(f) {
-  if (!f.local_status) return null;
-  const h = f.tirada_em ? fmtDataHoraIso(f.tirada_em) : '';
-  if (f.local_status === 'ok' && f.lat != null) {
-    return <>{h} · <a href={`https://www.google.com/maps?q=${f.lat},${f.lng}`} target="_blank" rel="noopener">{f.lat.toFixed(5)}, {f.lng.toFixed(5)}</a>{f.precisao_m ? ` (±${Math.round(f.precisao_m)} m)` : ''}</>;
-  }
-  return `${h} · ${f.local_status === 'galeria' ? 'da galeria (sem local)' : f.local_status === 'negada' ? 'local não autorizado' : 'local indisponível'}`;
+  if (!f.tirada_em) return null;
+  return `${fmtDataHoraIso(f.tirada_em)}${f.local_status === 'galeria' ? ' · da galeria' : ''}`;
 }
 
 const LETRAS = ['A', 'B', 'C', 'D', 'E', 'F'];

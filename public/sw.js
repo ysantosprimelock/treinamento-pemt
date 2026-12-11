@@ -1,10 +1,19 @@
-// Service worker: deixa o app instalável, abre mesmo sem internet e mostra os avisos (push).
-// "Rede primeiro": sempre busca a versão nova; usa o que está guardado só se a rede falhar.
+// Service worker: deixa o app instalável, abre e funciona sem internet e mostra os avisos (push).
+// * No build (vite.config.js) a lista de TODOS os arquivos do app entra em ARQUIVOS: tudo fica guardado
+//   no aparelho na instalação, inclusive o que só é usado depois (prova para imprimir, lista em PDF).
+// * Arquivos com hash no nome (assets/): usa o guardado (nunca mudam).
+// * Páginas e demais arquivos: tenta a rede por poucos segundos; sinal fraco ou sem internet, usa o guardado.
 // Não intercepta nada do Supabase (outra origem) nem envios (POST).
-const VERSAO = 'pemt-v7-1';
+const VERSAO = 'pemt-v7-3-__BUILD__';
+const ARQUIVOS = /*__PRECACHE__*/[];
+const PRAZO_REDE = 4000;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSAO).then(c => c.addAll(['./', './index.html', './manifest.webmanifest'])).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(VERSAO)
+      .then(c => Promise.all(['./', ...ARQUIVOS].map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {}))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
@@ -15,16 +24,30 @@ self.addEventListener('activate', e => {
   );
 });
 
+function redeComPrazo(r) {
+  return new Promise((ok, falha) => {
+    const h = setTimeout(() => falha(new Error('tempo')), PRAZO_REDE);
+    fetch(r).then(res => { clearTimeout(h); ok(res); }, err => { clearTimeout(h); falha(err); });
+  });
+}
+const guardar = (r, res) => { if (res && res.ok) { const copia = res.clone(); caches.open(VERSAO).then(c => c.put(r, copia)); } return res; };
+const paginaGuardada = r => caches.match(r, { ignoreSearch: true })
+  .then(m => m || caches.match(new URL(r.url).pathname.includes('/admin') ? './admin/index.html' : './index.html'))
+  .then(m => m || caches.match('./'));
+
 self.addEventListener('fetch', e => {
   const r = e.request;
-  if (r.method !== 'GET' || new URL(r.url).origin !== self.location.origin) return;
+  if (r.method !== 'GET') return;
+  const url = new URL(r.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/assets/')) {
+    e.respondWith(caches.match(r).then(m => m || fetch(r).then(res => guardar(r, res))));
+    return;
+  }
   e.respondWith(
-    fetch(r)
-      .then(res => {
-        if (res.ok) { const copia = res.clone(); caches.open(VERSAO).then(c => c.put(r, copia)); }
-        return res;
-      })
-      .catch(() => caches.match(r).then(m => m || (r.mode === 'navigate' ? caches.match('./index.html') : undefined)))
+    redeComPrazo(r)
+      .then(res => guardar(r, res))
+      .catch(() => (r.mode === 'navigate' ? paginaGuardada(r) : caches.match(r, { ignoreSearch: true })).then(m => m || Response.error()))
   );
 });
 

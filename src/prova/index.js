@@ -2,7 +2,7 @@
 // O gabarito fica no banco (o código do app é público). Depois do login o app baixa as provas
 // (baixarProvas) e guarda no aparelho, para aplicar e corrigir a prova em papel sem internet.
 // Comprovantes de provas antigas usam a versão em que foram respondidas (provaPorId).
-export { LETRAS, minimoAcertos, corrigir, resultadoFinal } from './correcao.js';
+export { LETRAS, minimoAcertos, corrigir, resultadoFinal, comProva, resultadoDoOperador } from './correcao.js';
 
 const CHAVE = 'pemt.provas.v1';
 let cache = ler();

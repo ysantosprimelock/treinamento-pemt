@@ -15,6 +15,7 @@ Desde a versão 6 há também:
 | Arquivo | O que é |
 |---|---|
 | `09_agenda_avisos_admin.sql` | Agenda, inscrições de aviso e funções do painel. Rodar uma vez no SQL Editor (pode repetir sem problema). |
+| `12_catalogo_maquinas.sql` | **Versão 7.3.** Cadastro de fabricantes e modelos pelo painel (aba Máquinas). Rodar uma vez (pode repetir). |
 | `10_rascunhos_nuvem.sql` | **Versão 7.** Treinamentos em andamento na nuvem (continuar em outro aparelho), regras do Storage que travam arquivos de treinamento já enviado, e correções em `prova_assinar` e `agenda_vincular`. Rodar depois do 09, arquivo inteiro (pode repetir). |
 | `functions/enviar-push/index.ts` | Função que envia os avisos. Instalar em Edge Functions com o nome `enviar-push` e os segredos `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`. |
 | `testes/` | Testes automáticos do SQL e da função (não rodar no Supabase). |
@@ -31,6 +32,8 @@ A chave **privada** VAPID e a chave secreta do Supabase nunca vão para este rep
 | Painel admin | jsdom com o acesso ao banco simulado | `npm run test:admin` |
 | SQL 09 | PostgreSQL real em memória (PGlite), em duas versões do banco, rodando duas vezes | `npm run test:banco` |
 | Sincronização entre aparelhos (v7) | Dois aparelhos simulados, cada um com o seu banco local, contra um Supabase falso: criar, baixar, editar, conflito, assinatura refeita, finalizar e enviar por outro aparelho, descartar sem internet (56 verificações) | `npm run test:nuvem` |
+| SQL 12 (cadastro de máquinas) | PostgreSQL real em memória (PGlite), rodando duas vezes, permissões de instrutor x admin (26 verificações) | `npm run test:catalogo` |
+| App real sem internet (v7.3) | Build do Vite no Chrome, com o Supabase simulado: abre sem internet, faz um treinamento inteiro, gera a prova para imprimir, envia sozinho quando a internet volta, sinal fraco e sessão vencida (25 verificações) | fora do repositório |
 | SQL 10 | PostgreSQL 16 real, com as funções exportadas da produção e rodando o script duas vezes (34 verificações) | `npm run test:sql10` |
 | Função de avisos | Exemplo oficial da RFC 8291 (byte a byte), decifrado por biblioteca independente, e execução no Deno | `npm run test:push` |
 | Compilação | `vite build` (app + painel) | OK |
@@ -139,6 +142,34 @@ Antes: rodar `supabase/10_rascunhos_nuvem.sql` no SQL Editor. A última consulta
 - [ ] Storage: tentar substituir uma foto de treinamento já enviado (pelo app ou API) é recusado.
 
 O que a sincronização **não** faz: o que foi feito num aparelho sem internet só chega à nuvem quando ele se conectar de novo. O indicador no topo mostra até onde está salvo.
+
+## Versão 7.3: sem internet de verdade, "Haverá prova?", cadastro de máquinas e fotos sem localização
+
+O que mudou:
+
+- **Internet só para entrar.** Depois do login, o app funciona inteiro sem internet: abre, cria e finaliza treinamentos, mostra fabricantes e modelos, aplica e imprime a prova. Tudo fica no celular e sobe sozinho quando a conexão volta.
+  - O app confere a conexão de verdade com o servidor (sinal fraco ou Wi-Fi sem internet contam como "sem internet") e não espera mais que alguns segundos.
+  - Se a sessão não puder ser renovada por falta de internet, o instrutor continua trabalhando com o último login. Só volta para a tela de login quem tocar em **Sair**.
+  - Na instalação, o celular guarda **todos** os arquivos do app (antes só guardava o que já tinha sido aberto com internet).
+- **Haverá prova?** Depois dos operadores, o instrutor escolhe **Sim** (segue para a prova) ou **Não, só a prática** (vai direto para as fotos e as assinaturas). Sem prova, todos saem aprovados na prática; o instrutor pode marcar **Reprovar** em quem não concluiu. No banco, fica registrado como decisão do instrutor ("Sem prova" no painel).
+- **Cadastro de máquinas** no painel (aba **Máquinas**): fabricantes e modelos, com tipo e ativo/inativo. O app baixa a lista ao entrar com internet; no treinamento, ao marcar o fabricante, aparecem os modelos dele para tocar. O que o instrutor digitar fora da lista continua sendo aceito e aparece no painel em "Sem fabricante definido".
+- **Fotos sem localização.** O app não pede nem grava mais a localização. Ficam só a hora e se a foto veio da câmera ou da galeria (no app, na lista de presença e no painel). Coordenadas antigas que já estão no banco não aparecem mais no painel.
+
+Instalar nesta ordem:
+
+1. **SQL 12** — SQL Editor → colar `supabase/12_catalogo_maquinas.sql` inteiro → Run. A última consulta mostra quantos fabricantes e máquinas existem. (Sem este passo, o app continua funcionando com a lista antiga, sem os modelos por fabricante.)
+2. **Publicar o app** (GitHub Desktop → Commit → Push). Não há mudança no Apps Script.
+3. **Painel → Máquinas**: conferir os fabricantes e definir o fabricante dos modelos que aparecem em "Sem fabricante definido".
+
+### Teste da versão 7.3
+
+- [ ] Abrir o app **com internet** uma vez depois da atualização (para o celular guardar a versão nova).
+- [ ] Ativar o **modo avião** → fechar e abrir o app → ele abre, mostra "Sem internet" e não pede login.
+- [ ] Ainda sem internet: novo treinamento → marcar um fabricante → os modelos dele aparecem → operadores → **Haverá prova? Não** → fotos → assinaturas → Finalizar. Fica "aguardando envio".
+- [ ] Outro treinamento sem internet → **Sim** → "Baixar prova para imprimir" funciona.
+- [ ] Desligar o modo avião → em até 1 minuto o treinamento é enviado sozinho; o e-mail com os certificados chega normalmente.
+- [ ] Painel → abrir esse treinamento: operadores com "Aprovado pelo instrutor · sem prova" e fotos só com a hora.
+- [ ] Painel → Máquinas → criar um modelo novo → no celular, abrir o app com internet → o modelo aparece ao marcar o fabricante.
 
 ## Versão 7.1: certificado verificável, prova documental e instrutores pelo painel
 

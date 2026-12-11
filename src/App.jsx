@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, configurado } from './supabase';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config';
+import { servidorResponde, comPrazo } from './lib/conexao';
+import { baixarListas } from './lib/catalogo';
 import * as db from './lib/db';
 import { criarSync } from './lib/sync';
 import { criarNuvem } from './lib/nuvem';
@@ -23,6 +26,9 @@ const LS_USUARIO = 'pemt.usuario';
 // Notificação aberta: <app>?agenda=<id> leva ao agendamento na tela inicial
 const AGENDA_URL = new URLSearchParams(window.location.search).get('agenda');
 const LS_LISTAS = 'pemt.listas';
+// Quem entrou neste aparelho e não saiu: continua trabalhando sem internet mesmo se a sessão não puder ser renovada
+const LS_LOGADO = 'pemt.logado';
+const INTERVALO_CONEXAO = 30000;
 
 export default function App() {
   if (!configurado) {
@@ -38,15 +44,19 @@ export default function App() {
 function Principal() {
   const [sessao, setSessao] = useState(undefined); // undefined = carregando
   const [ultimo, setUltimo] = useState(() => lsGet(LS_USUARIO, null));
-  const [listas, setListas] = useState(() => lsGet(LS_LISTAS, { fabricantes: [], maquinas: [], clientes: [] }));
+  const [listas, setListas] = useState(() => lsGet(LS_LISTAS, { fabricantes: [], maquinas: [], clientes: [], porFabricante: {} }));
+  const [logado, setLogado] = useState(() => lsGet(LS_LOGADO, null));
+  // online = o servidor responde de verdade (não só "tem rede")
   const [online, setOnline] = useState(navigator.onLine);
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
   const [tela, setTela] = useState({ nome: 'inicio' });
   const [versao, setVersao] = useState(0);
   const [envio, setEnvio] = useState({ rodando: false, msg: '' });
   const sync = useMemo(() => criarSync({ supabase, db, carregarLogo }), []);
   // Treinamentos em andamento na nuvem: continuar em outro aparelho (docs/SINCRONIZACAO.md)
   const [nuvemEstado, setNuvemEstado] = useState({});
-  const nuvem = useMemo(() => criarNuvem({ supabase, db, aoMudar: setNuvemEstado }), []);
+  const nuvem = useMemo(() => criarNuvem({ supabase, db, aoMudar: setNuvemEstado, online: () => onlineRef.current }), []);
   const telaRef = useRef(tela);
   useEffect(() => { telaRef.current = tela; }, [tela]);
   useEffect(() => { nuvem.emitir(); }, [nuvem]);
@@ -57,20 +67,39 @@ function Principal() {
   const [destaque, setDestaque] = useState(AGENDA_URL);
   const [avisos, setAvisos] = useState(() => ({ estado: permissaoAvisos() === 'granted' ? 'ativo' : permissaoAvisos() === 'denied' ? 'bloqueado' : permissaoAvisos() === 'sem-suporte' ? 'sem-suporte' : 'pedir' }));
 
-  // Sessão
+  // Sessão. Sem internet (ou sinal fraco) a renovação da sessão pode demorar ou falhar: o app não espera
+  // mais que alguns segundos e segue com o último login deste aparelho.
+  const lerSessao = useCallback(() => comPrazo(supabase.auth.getSession().then(({ data }) => data.session ?? null), 6000, undefined)
+    .then(s => { if (s !== undefined) setSessao(s); else setSessao(atual => (atual === undefined ? null : atual)); })
+    .catch(() => setSessao(atual => (atual === undefined ? null : atual))), []);
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSessao(data.session ?? null)).catch(() => setSessao(null));
-    const { data } = supabase.auth.onAuthStateChange((_evento, s) => setSessao(s ?? null));
+    lerSessao();
+    const { data } = supabase.auth.onAuthStateChange((evento, s) => {
+      setSessao(s ?? null);
+      // Saiu de verdade (ou a sessão foi recusada pelo servidor): precisa entrar de novo
+      if (evento === 'SIGNED_OUT') { lsSet(LS_LOGADO, null); setLogado(null); }
+    });
     return () => data.subscription.unsubscribe();
-  }, []);
+  }, [lerSessao]);
 
-  // Conexão
+  // Conexão: confere com o servidor ao abrir, quando a rede muda, ao voltar para o app e a cada 30 s
   useEffect(() => {
-    const on = () => setOnline(true);
+    let vivo = true;
+    const conferir = () => servidorResponde(SUPABASE_URL, SUPABASE_ANON_KEY).then(r => { if (vivo) setOnline(r); });
     const off = () => setOnline(false);
-    window.addEventListener('online', on);
+    const aoVer = () => { if (document.visibilityState === 'visible') conferir(); };
+    conferir();
+    window.addEventListener('online', conferir);
     window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+    document.addEventListener('visibilitychange', aoVer);
+    const iv = setInterval(conferir, INTERVALO_CONEXAO);
+    return () => {
+      vivo = false;
+      window.removeEventListener('online', conferir);
+      window.removeEventListener('offline', off);
+      document.removeEventListener('visibilitychange', aoVer);
+      clearInterval(iv);
+    };
   }, []);
 
   // Pede ao navegador para não apagar os dados do app; limpa enviados antigos
@@ -81,6 +110,16 @@ function Principal() {
 
   const uid = sessao && sessao.user ? sessao.user.id : null;
 
+  // Guarda quem está logado neste aparelho (vale até tocar em Sair)
+  useEffect(() => {
+    if (uid && logado !== uid) { lsSet(LS_LOGADO, uid); setLogado(uid); }
+  }, [uid, logado]);
+
+  // A internet voltou e a sessão não foi renovada: tenta de novo
+  useEffect(() => {
+    if (online && !uid && logado) lerSessao();
+  }, [online, uid, logado, lerSessao]);
+
   // Perfil e listas de apoio (quando conectado)
   useEffect(() => {
     if (!uid || !online) return;
@@ -89,16 +128,12 @@ function Principal() {
       const u = { id: uid, email: sessao.user.email, nome: perfil ? perfil.nome : sessao.user.email };
       lsSet(LS_USUARIO, u);
       setUltimo(u);
-      const [f, m, c] = await Promise.all([
-        supabase.from('fabricantes').select('nome').order('nome'),
-        supabase.from('maquinas').select('modelo').order('modelo'),
-        supabase.from('clientes').select('nome').order('nome')
-      ]);
-      if (!f.error && !m.error && !c.error) {
-        const l = { fabricantes: f.data.map(x => x.nome), maquinas: m.data.map(x => x.modelo), clientes: c.data.map(x => x.nome) };
+      // Fabricantes, modelos (cadastro do painel) e clientes: ficam no aparelho para usar sem internet
+      try {
+        const l = await baixarListas(supabase);
         lsSet(LS_LISTAS, l);
         setListas(l);
-      }
+      } catch (err) { console.error('Listas:', err); }
       // Prova (questões e gabarito): fica guardada no aparelho para aplicar e corrigir sem internet
       await baixarProvas(supabase);
     })().catch(err => console.error(err));
@@ -114,7 +149,7 @@ function Principal() {
   }, [idUsuario]);
 
   const carregarAgenda = useCallback(async () => {
-    if (!uid || !navigator.onLine) return;
+    if (!uid || !onlineRef.current) return;
     setAgendaAtualizando(true);
     try {
       const g = await baixarAgenda(supabase, uid);
@@ -181,7 +216,7 @@ function Principal() {
   }
 
   const enviar = useCallback(async (opcoes = {}) => {
-    if (!uid) return;
+    if (!uid || !onlineRef.current) return;
     setEnvio(e => ({ ...e, rodando: true }));
     try {
       // 1º a nuvem (traz o que foi feito em outros aparelhos e guarda o deste), depois a fila de envio
@@ -196,17 +231,18 @@ function Principal() {
     }
   }, [uid, sync, nuvem, atualizar]);
 
-  // Envio automático: ao abrir, quando a internet volta, ao voltar para o app e a cada minuto
+  // Ao abrir e sempre que a internet volta (conferida com o servidor): sobe o que está guardado no aparelho
+  useEffect(() => {
+    if (uid && online) enviar({ ignorarEspera: true });
+  }, [uid, online, enviar]);
+
+  // Envio automático também ao voltar para o app e a cada minuto
   useEffect(() => {
     if (!uid) return;
-    enviar({ ignorarEspera: true });
-    const aoVoltarInternet = () => enviar({ ignorarEspera: true });
     const aoVerTela = () => { if (document.visibilityState === 'visible') enviar(); };
-    window.addEventListener('online', aoVoltarInternet);
     document.addEventListener('visibilitychange', aoVerTela);
-    const iv = setInterval(() => { if (navigator.onLine) enviar(); }, 60000);
+    const iv = setInterval(() => { if (onlineRef.current) enviar(); }, 60000);
     return () => {
-      window.removeEventListener('online', aoVoltarInternet);
       document.removeEventListener('visibilitychange', aoVerTela);
       clearInterval(iv);
     };
@@ -214,10 +250,11 @@ function Principal() {
 
   if (sessao === undefined) return <div className="centro">Carregando…</div>;
 
-  // Sem sessão e sem internet: permite trabalhar com o último usuário que entrou neste aparelho
+  // Sem sessão: continua com o último usuário que entrou neste aparelho se ele não tocou em Sair
+  // (sessão não renovada por falta de internet) ou se está sem internet agora
   const usuario = uid
     ? { id: uid, email: sessao.user.email }
-    : (!online && ultimo ? { id: ultimo.id, email: ultimo.email, offline: true } : null);
+    : (ultimo && (logado === ultimo.id || !online) ? { id: ultimo.id, email: ultimo.email, offline: true } : null);
 
   if (!usuario) return <Login online={online} />;
 
@@ -247,7 +284,9 @@ function Principal() {
   }
 
   async function sair() {
-    await desligarAvisos(supabase);
+    lsSet(LS_LOGADO, null);
+    setLogado(null);
+    await comPrazo(desligarAvisos(supabase).catch(() => {}), 5000);
     await supabase.auth.signOut({ scope: 'local' });
   }
 
@@ -309,6 +348,7 @@ function Principal() {
       aoAtivarAvisos={ligarAvisos}
       nuvem={nuvemEstado}
       aoResolver={(id, escolha) => nuvem.resolver(id, escolha).finally(atualizar)}
+      aoEntrarDeNovo={() => { lsSet(LS_LOGADO, null); setLogado(null); }}
     />
   );
 }

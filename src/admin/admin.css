@@ -190,3 +190,11 @@ label.btn { margin: 0; font-weight: 600; }
 .adm-acoes-coluna { display: flex; flex-direction: column; gap: 6px; min-width: 150px; }
 .adm-acoes-coluna .btn { width: 100%; white-space: nowrap; }
 .adm-tabela td[data-rotulo="Login"] { overflow-wrap: anywhere; min-width: 160px; }
+
+/* Máquinas: um bloco por fabricante */
+.adm-cat { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; margin: 0 0 14px; }
+.adm-cat.inativo { opacity: .75; }
+.adm-cat-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.adm-cat-cab h2 { margin: 0; font-size: 20px; }
+.adm-cat-cab .adm-botoes { align-items: center; }
+.adm-cat .adm-tabela-rolagem { margin-top: 10px; }

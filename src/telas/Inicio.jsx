@@ -76,7 +76,7 @@ function CartaoAvisos({ avisos, aoAtivar }) {
 
 export default function Inicio({ usuario, nome, online, envio, versao, aoNovo, aoAbrir, aoEnviar, aoCorrigir, aoSair,
   agenda = null, agendaAtualizando = false, destaque = null, avisos = null, aoIniciarAgenda = () => {}, aoAtualizarAgenda = null, aoAtivarAvisos = () => {},
-  nuvem = {}, aoResolver = null }) {
+  nuvem = {}, aoResolver = null, aoEntrarDeNovo = null }) {
   const [lista, setLista] = useState(null);
 
   useEffect(() => {
@@ -122,8 +122,14 @@ export default function Inicio({ usuario, nome, online, envio, versao, aoNovo, a
       />
 
       <main>
-        {usuario.offline && (
-          <div className="aviso atencao"><b><Icone nome="nuvem-off" tamanho="1.1em" /> Modo sem internet</b><p>Você pode registrar treinamentos. Para enviar, entre de novo quando houver conexão.</p></div>
+        {usuario.offline && !online && (
+          <div className="aviso atencao"><b><Icone nome="nuvem-off" tamanho="1.1em" /> Sem internet</b><p>Pode trabalhar normalmente: tudo fica salvo neste aparelho e sobe sozinho para a nuvem quando a internet voltar.</p></div>
+        )}
+        {usuario.offline && online && (
+          <div className="aviso atencao"><b><Icone nome="nuvem-off" tamanho="1.1em" /> Reconectando…</b>
+            <p>A internet voltou. Se em alguns segundos esta mensagem não sumir, entre de novo para enviar o que está guardado (nada é perdido).</p>
+            {aoEntrarDeNovo && <button type="button" className="btn peq" style={{ marginTop: 8 }} onClick={aoEntrarDeNovo}>Entrar de novo</button>}
+          </div>
         )}
         {deOutros > 0 && (
           <div className="aviso atencao"><b>{deOutros} treinamento(s) de outro instrutor neste aparelho</b><p>Eles serão enviados quando esse instrutor entrar.</p></div>

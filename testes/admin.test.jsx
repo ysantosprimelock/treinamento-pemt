@@ -143,7 +143,7 @@ console.log('2) Acesso');
 console.log('3) Agenda');
 let api = criarApiFalsa();
 await montar(api);
-ok(txt().includes('Agenda') && [...document.querySelectorAll('.adm-abas a')].map(a => a.textContent).join('|') === 'Agenda|Treinamentos|Operadores|Instrutores', 'abas do painel');
+ok(txt().includes('Agenda') && [...document.querySelectorAll('.adm-abas a')].map(a => a.textContent).join('|') === 'Agenda|Treinamentos|Operadores|Instrutores|Máquinas', 'abas do painel');
 ok(document.querySelector('.adm-abas a[aria-current="page"]').textContent === 'Agenda', 'abre na agenda');
 ok(txt().includes('BETA SA') && txt().includes('Portaria 2') && !txt().includes('GAMA'), 'próximos agendamentos (sem os de data passada)');
 const seg = [...document.querySelectorAll('.adm-seg')];

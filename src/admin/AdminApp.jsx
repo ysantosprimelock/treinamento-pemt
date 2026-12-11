@@ -9,8 +9,9 @@ import Treinamentos from './Treinamentos.jsx';
 import Treinamento from './Treinamento.jsx';
 import Operadores from './Operadores.jsx';
 import Instrutores from './Instrutores.jsx';
+import Maquinas from './Maquinas.jsx';
 
-const ABAS = [['agenda', 'Agenda'], ['treinamentos', 'Treinamentos'], ['operadores', 'Operadores'], ['instrutores', 'Instrutores']];
+const ABAS = [['agenda', 'Agenda'], ['treinamentos', 'Treinamentos'], ['operadores', 'Operadores'], ['instrutores', 'Instrutores'], ['maquinas', 'Máquinas']];
 
 export function lerRota(hash = window.location.hash) {
   const partes = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -135,6 +136,7 @@ export default function AdminApp({ api: apiPronta = null }) {
         {rota.aba === 'treinamentos' && rota.id && <Treinamento key={rota.id} api={api} id={rota.id} avisar={avisar} />}
         {rota.aba === 'operadores' && <Operadores api={api} />}
         {rota.aba === 'instrutores' && <Instrutores api={api} instrutores={instrutores} recarregar={recarregarInstrutores} avisar={avisar} />}
+        {rota.aba === 'maquinas' && <Maquinas api={api} avisar={avisar} />}
       </main>
       {msg && (
         <div className={`adm-msg ${msg.tipo}`} role="status" key={msg.n}>

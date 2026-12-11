@@ -40,7 +40,7 @@ await db.put('treinamentos', { id: 'N1', userId: 'U1', status: 'rascunho', criad
 
 const root = createRoot(document.getElementById('root'));
 let finalizou = false, voltou = false;
-const listas = { fabricantes: ['Genie', 'JLG', 'Skyjack'], maquinas: ['3219'], clientes: ['ACME'] };
+const listas = { fabricantes: ['Genie', 'JLG', 'Skyjack'], maquinas: ['3219', '450AJ', '600AJ'], clientes: ['ACME'], porFabricante: { JLG: ['450AJ', '600AJ'] } };
 
 console.log('1) Editor: etapa Turma');
 await act(async () => { root.render(<Editor id="N1" listas={listas} aoVoltar={() => { voltou = true; }} aoFinalizar={() => { finalizou = true; }} />); });
@@ -62,6 +62,11 @@ ok(txt().includes('E-mail do cliente inválido: sst@acme'), 'não avança com e-
 await digitar(campoEmail(), 'Compras@ACME.com.br; sst@acme.com.br, compras@acme.com.br');
 await clicar([...document.querySelectorAll('.chip')].find(b => b.textContent === 'JLG'));
 ok(document.querySelector('.chip[aria-pressed="true"]')?.textContent === 'JLG', 'marca fabricante');
+ok([...document.querySelectorAll('.grupo-modelos .chip')].map(b => b.textContent).join('|') === '450AJ|600AJ', 'mostra os modelos cadastrados do fabricante marcado (sem internet, da lista guardada)');
+await clicar([...document.querySelectorAll('.grupo-modelos .chip')].find(b => b.textContent === '450AJ'));
+ok([...document.querySelectorAll('.tags li span')].map(e => e.textContent).join('|') === '450AJ', 'toque no modelo cadastrado adiciona a máquina');
+await clicar([...document.querySelectorAll('.grupo-modelos .chip')].find(b => b.textContent === '450AJ'));
+ok(!document.querySelectorAll('.tags li').length, 'tocar de novo remove');
 const inMaq = document.querySelector('input[list="dl-maquinas"]');
 await digitar(inMaq, '3219');
 await clicar(inMaq.parentElement.querySelector('button'));
@@ -77,7 +82,7 @@ ok(salvo.emailCliente === 'compras@acme.com.br; sst@acme.com.br, compras@acme.co
 ok(!!document.querySelector('header img.cab-logo[alt="Kimtech"]'), 'cabeçalho com a logo da Kimtech');
 await clicar(botao('Avançar'));
 ok(txt().includes('Operadores') && !!document.querySelector('.op'), 'avança para Operadores (2ª etapa: CPF antes da prova)');
-ok([...document.querySelectorAll('.passos li')].map(l => l.textContent).join('|') === '1 Turma|2 Operadores|3 Prova|4 Fotos|5 Assinaturas', 'etapas na nova ordem: fotos depois da prova');
+ok([...document.querySelectorAll('.passos li')].map(l => l.textContent).join('|') === '1 Turma|2 Operadores|3 Avaliação|4 Prova|5 Fotos|6 Assinaturas', 'etapas: Avaliação (haverá prova?) antes da Prova; fotos depois');
 await clicar(botao('Avançar'));
 ok(txt().includes('Operador 1: informe o nome completo.'), 'não avança sem operador preenchido');
 await act(async () => { root.unmount(); });
@@ -118,6 +123,10 @@ ok(txt().includes('CPF inválido. Confira os números.'), 'aponta CPF inválido 
 await digitar([...document.querySelectorAll('input[inputmode="numeric"]')][1], '12345678909');
 ok([...document.querySelectorAll('input[inputmode="numeric"]')][1].value === '123.456.789-09', 'aplica máscara de CPF');
 await clicar(botao('Avançar'));
+ok(txt().includes('Haverá prova?') && !!botao('Avançar'), 'depois dos operadores pergunta se haverá prova');
+await clicar(botao('Avançar'));
+ok(txt().includes('Responda se haverá prova neste treinamento.'), 'não avança sem responder');
+await clicar([...document.querySelectorAll('.btn-escolha')].find(b => b.textContent.startsWith('Sim')));
 ok(txt().includes('Pelo celular (QR code)') && txt().includes('No papel'), 'Prova vem logo depois dos operadores (QR code e papel)');
 ok(chamadas.baixar === 1 && txt().includes('10 questões. Para passar: 7 acertos') && provaAtual().id === 'PEMT-1', 'prova que não estava no aparelho é baixada sozinha (com internet)');
 ok(JSON.parse(localStorage.getItem('pemt.provas.v1')).provas['PEMT-1'].questoes.length === 10, 'prova fica guardada no aparelho para usar sem internet');
@@ -236,7 +245,7 @@ await db.put('treinamentos', { ...c1, assinaturas: { ...c1.assinaturas, [k2]: `C
 const root3 = createRoot(document.getElementById('root'));
 await renderEditor(root3);
 await act(async () => { await espera(80); });
-for (let i = 0; i < 4; i++) await clicar(botao('Avançar'));
+for (let i = 0; i < 5; i++) await clicar(botao('Avançar'));
 await clicar(botao('Finalizar e enviar'));
 c1 = await db.get('treinamentos', 'C1');
 ok(finalizou && c1.status === 'pronto' && c1.finalizadoEm > 0 && c1.operadores.length === 2, 'finaliza: status "pronto" gravado no aparelho e volta ao início');
@@ -244,7 +253,33 @@ ok(c1.operadores[0].nome === 'JOÃO DA SILVA' && c1.cliente === 'ACME', 'ao fina
 ok(c1.provas[c1.operadores[0].k].modo === 'qr' && c1.provas[c1.operadores[0].k].tentativaId === 'TT1' && !c1.decisoes[c1.operadores[0].k], 'operador 1: prova do celular, sem decisão');
 ok(c1.assinaturas.a === 'C1:ass:a' && !!c1.assinaturasQr.a, 'operador 1: assinatura do celular segue no treinamento finalizado');
 ok(c1.provas[c1.operadores[1].k].modo === 'papel' && c1.provas[c1.operadores[1].k].acertos === 8 && c1.decisoes[c1.operadores[1].k].aprovado === true, 'operador 2: prova de papel (lida pela foto) + decisão do instrutor, guardadas separadas');
+ok(c1.comProva === true, 'treinamento guarda a escolha "haverá prova"');
 await act(async () => { root3.unmount(); });
+
+console.log('2e) "Haverá prova?" = Não: só prática');
+await db.put('treinamentos', { id: 'S1', userId: 'U1', status: 'rascunho', criadoEm: 1, atualizadoEm: 1, cliente: 'BETA', local: 'OBRA', cidade: 'CAUCAIA', uf: 'CE', data: '2026-10-02', fabricantes: ['JLG'], maquinas: ['450AJ'],
+  fotos, operadores: [{ k: 's1', nome: 'ANA LIMA', cpf: '529.982.247-25', funcao: '' }, { k: 's2', nome: 'BRUNO COSTA', cpf: '123.456.789-09', funcao: '' }], assinaturas: {} });
+const rootS = createRoot(document.getElementById('root'));
+finalizou = false;
+await act(async () => { rootS.render(<Editor id="S1" listas={listas} api={null} online={false} aoVoltar={() => {}} aoFinalizar={() => { finalizou = true; }} />); });
+await act(async () => { await espera(80); });
+await clicar(botao('Avançar'));
+await clicar(botao('Avançar'));
+await clicar([...document.querySelectorAll('.btn-escolha')].find(b => b.textContent.startsWith('Não')));
+ok(txt().includes('Fotos da prática'), 'sem prova: vai direto para as fotos (sem internet)');
+ok([...document.querySelectorAll('.passos li')].map(l => l.textContent.replace(/^\d+ /, '')).join('|') === 'Turma|Operadores|Avaliação|Fotos|Assinaturas', 'sem prova: a etapa Prova sai do caminho');
+await clicar(botao('Avançar'));
+ok(txt().includes('Assinaturas') && txt().includes('Sem prova (só prática) · 2 aprovado(s) de 2'), 'resumo: sem prova, todos aprovados na prática');
+ok([...document.querySelectorAll('.assin li')].every(li => li.textContent.includes('Aprovado na prática')), 'cada operador aparece como aprovado na prática');
+await clicar([...document.querySelectorAll('.assin li')][1].querySelector('button.link'));
+ok([...document.querySelectorAll('.assin li')][1].textContent.includes('Reprovado na prática') && txt().includes('1 aprovado(s) de 2'), 'instrutor pode reprovar na prática (e desfazer)');
+await clicar(botao('Voltar'));
+await clicar(botao('Voltar'));
+ok(txt().includes('Haverá prova?') && document.querySelector('.btn-escolha[aria-pressed="true"]').textContent.startsWith('Não'), 'voltar mostra a escolha feita');
+await act(async () => { await espera(400); });
+const s1 = await db.get('treinamentos', 'S1');
+ok(s1.comProva === false && s1.decisoesPratica.s2.aprovado === false, 'escolha e reprovação na prática salvas no aparelho');
+await act(async () => { rootS.unmount(); });
 
 console.log('3) Início');
 const root4 = createRoot(document.getElementById('root'));
@@ -252,7 +287,7 @@ await act(async () => { root4.render(<Inicio usuario={{ id: 'U1' }} nome="Instru
   aoNovo={() => {}} aoAbrir={() => {}} aoEnviar={() => {}} aoCorrigir={() => {}} aoSair={() => {}} />); });
 await act(async () => { await espera(80); });
 ok(txt().includes('Instrutor 01 Teste') && txt().includes('Conectado'), 'cabeçalho com nome e conexão');
-ok(document.querySelector('.contador').textContent.startsWith('1'), 'contador: 1 aguardando envio');
+ok(document.querySelector('.painel-num .painel-valor').textContent === '1', 'contador: 1 aguardando envio');
 ok(txt().includes('Em andamento') && txt().includes('Aguardando envio'), 'listas de rascunhos e fila');
 ok(!botao('Enviar agora').disabled, 'botão "Enviar agora" ativo com pendente e internet');
 await act(async () => { root4.unmount(); });

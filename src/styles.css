@@ -110,7 +110,7 @@ body {
 @media (max-width: 360px) { .cab-acao span { display: none; } .cab-acao { padding: 0 12px; } }
 
 /* Etapas */
-.passos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 0 auto; padding: 4px 10px 10px; max-width: 760px; }
+.passos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin: 0 auto; padding: 4px 10px 10px; max-width: 760px; }
 .passos li { list-style: none; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 12.5px; line-height: 1.1;
   color: var(--muted); position: relative; }
 .passos li::before { content: ""; position: absolute; top: 13px; left: calc(-50% + 16px); right: calc(50% + 16px); height: 2px; background: var(--line-forte); border-radius: 2px; }
@@ -419,3 +419,25 @@ h3.sub { margin: 0 0 8px; color: var(--ink); text-transform: none; letter-spacin
 .verif-dica { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
 .verif-form input { font: 600 22px var(--font); letter-spacing: 2px; text-align: center; text-transform: uppercase; }
 .verif-rodape { text-align: center; font-size: 13px; color: var(--muted); }
+
+/* Haverá prova? (Sim / Não) */
+.escolha-prova { display: grid; gap: 12px; margin-top: 6px; }
+.btn-escolha { display: grid; gap: 4px; text-align: left; width: 100%; min-height: 88px; padding: 16px 18px; border: 1.5px solid var(--line-forte);
+  border-radius: var(--r); background: var(--surface); color: var(--ink); font: 400 15px/1.35 var(--font); cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), transform var(--dur) var(--ease); }
+.btn-escolha b { font: 700 18px/1.2 var(--font-h); }
+.btn-escolha span { color: var(--ink-2); }
+.btn-escolha:hover { border-color: var(--brand); }
+.btn-escolha:active { transform: scale(.99); }
+.btn-escolha:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.btn-escolha[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-50); box-shadow: inset 0 0 0 1px var(--brand); }
+/* 6 etapas (com a Avaliação): nomes numa linha só; em telas bem estreitas, só o nome da etapa atual */
+.passos.seis { padding-left: 6px; padding-right: 6px; gap: 2px; }
+.passos.seis li { font-size: 11.5px; letter-spacing: -.1px; }
+.passos.seis .passo-nome { white-space: nowrap; overflow-wrap: normal; }
+@media (max-width: 400px) { .passos.seis li { font-size: 10.5px; } }
+@media (max-width: 360px) { .passos.seis li:not(.on) .passo-nome { display: none; } }
+
+/* Modelos cadastrados por fabricante */
+.grupo-modelos { margin: 8px 0 12px; }
+.grupo-titulo { display: block; font: 700 12.5px var(--font); text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 0 2px 6px; }

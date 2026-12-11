@@ -126,19 +126,17 @@ export function textoRegistro(d) {
   if (!d.inicio || !d.fim) return '';
   return `registro aberto às ${quandoCurto(d.inicio, d.data)} e finalizado às ${quandoCurto(d.fim, d.data)}`;
 }
+// Legenda da foto na lista de presença: só a hora (e "da galeria", quando não veio da câmera). Sem localização.
 export function legendaFotoPdf(info, dataIso) {
-  if (!info) return '';
-  const h = info.em ? quandoCurto(info.em, dataIso) : '';
-  if (info.local === 'ok' && typeof info.lat === 'number') return `${h} · ${info.lat.toFixed(5)}, ${info.lng.toFixed(5)}${info.precisao ? ` (±${info.precisao} m)` : ''}`;
-  if (info.local === 'galeria') return `${h} · da galeria (sem localização)`;
-  if (info.local === 'negada') return `${h} · localização não autorizada`;
-  return `${h} · localização indisponível`;
+  if (!info || !info.em) return '';
+  const h = quandoCurto(info.em, dataIso);
+  return info.local === 'galeria' ? `${h} · da galeria` : h;
 }
 
 /**
  * @param {object} d  { id, cliente, cidade, uf, data (AAAA-MM-DD), instrutor, fabricantes[], maquinas[],
  *                      operadores: [{ nome, cpf, aprovado? (true/false; ausente = sem prova) }],
- *                      inicio?, fim? (ms: abertura e finalização do registro), fotosInfo? [{ em, local, lat, lng, precisao }] }
+ *                      inicio?, fim? (ms: abertura e finalização do registro), fotosInfo? [{ em, local }] }
  * @param {Uint8Array[]} assinaturas  PNGs, na mesma ordem dos operadores
  * @param {Uint8Array[]} fotos        JPEGs
  * @param {Uint8Array|null} logo      PNG da logo
