@@ -25,6 +25,11 @@
  *     existir no modelo, o certificado sai como antes. Se o serviço do QR falhar, sai só com o código.
  *   - Registra a "impressão digital" (SHA-256) de cada certificado no banco (conferência no painel).
  *   - O e-mail mostra o local do treinamento e explica a verificação pelo QR.
+ *
+ * Versão 7.2 (modelo de certificado v3, sem mudança no banco):
+ *   - Novos campos no modelo: {{DATA_EXTENSO}}, {{INSTRUTOR}}, {{CLIENTE}}, {{EMITIDO_EM}};
+ *     {{LOCAL}} passa a ser "local — cidade/UF".
+ *   - O modelo pode ter mais de uma caixa {{QR_CODE}} e {{ASSINATURA_ALUNO}} (certificado e carteirinha).
  */
 
 // Valores padrão deste projeto
@@ -32,7 +37,7 @@ const SUPABASE_URL_PADRAO = 'https://curiyfnhzqrpfljnihty.supabase.co';
 const PASTA_RAIZ_ID = '1_oy_wKIHir3oWVR7qdI3E6giEfJnHgEz'; // 01. TREINAMENTOS - PEMT
 
 // Certificados
-const MODELO_CERTIFICADO_ID = '1nJyCT-CP12ojAJhyzOdVP3yE7ZzB-BsJm5pJbIC4PRU'; // Modelo Certificado - Kimtech (Google Slides)
+const MODELO_CERTIFICADO_ID = '1lKj_WVrZKQQ_kieZMrUDcJ2VzkK2PSKUMd_kGCATkDg'; // Modelo Certificado - Kimtech (Google Slides)
 const EMAIL_COPIA = 'adm@kimtechmanutencao.com.br';                     // recebe cópia de todo envio
 const ANOS_VALIDADE = 2;
 const URL_VERIFICACAO = 'https://treinamento.kimtechmanutencao.com.br/?v=';  // página pública do QR
@@ -407,8 +412,12 @@ function gerarCertificados_(c, inicio) {
     MODELO: c.maquinas.join(' / '),
     VALIDADE: somarAnos_(c.data, ANOS_VALIDADE),
     CIDADE: c.cidade + ' - ' + c.uf,
-    LOCAL: c.cidade + ' - ' + c.uf,
-    DATA: dataBR
+    LOCAL: [c.local, c.cidade + '/' + c.uf].filter(function (x) { return x; }).join(' — '),
+    DATA: dataBR,
+    DATA_EXTENSO: dataExtenso_(c.data),
+    INSTRUTOR: String(c.instrutor || '').toUpperCase(),
+    CLIENTE: c.cliente || '',
+    EMITIDO_EM: Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy')
   };
 
   for (let i = 0; i < c.participantes.length; i++) {
@@ -437,16 +446,16 @@ function gerarCertificadoPdf_(campos, assinaturaBlob, pasta, nomeArq, qrBlob) {
   const copia = DriveApp.getFileById(MODELO_CERTIFICADO_ID).makeCopy('tmp-certificado-' + Date.now(), pasta);
   try {
     const apres = SlidesApp.openById(copia.getId());
-    // QR antes do replaceAllText: a caixa é achada pelo texto exato {{QR_CODE}}
-    const formaQr = acharForma_(apres, '{{QR_CODE}}');
-    if (formaQr) {
-      if (qrBlob) formaQr.replaceWithImage(qrBlob);
-      else formaQr.getText().setText(campos.CODIGO ? 'Código: ' + campos.CODIGO : ''); // plano B: só o código
-    }
+    // Imagens antes do replaceAllText: as caixas são achadas pelo texto exato ({{QR_CODE}}, {{ASSINATURA_ALUNO}}).
+    // O modelo pode ter mais de uma de cada (certificado e carteirinha).
+    acharFormas_(apres, '{{QR_CODE}}').forEach(function (forma) {
+      if (qrBlob) forma.replaceWithImage(qrBlob);
+      else forma.getText().setText(campos.CODIGO ? 'Código: ' + campos.CODIGO : ''); // plano B: só o código
+    });
+    const formasAss = acharFormas_(apres, '{{ASSINATURA_ALUNO}}');
+    if (!formasAss.length) throw new Error('Campo {{ASSINATURA_ALUNO}} não encontrado no modelo do certificado.');
+    formasAss.forEach(function (forma) { forma.replaceWithImage(assinaturaBlob); }); // encaixa na caixa, sem distorcer
     Object.keys(campos).forEach(function (k) { apres.replaceAllText('{{' + k + '}}', String(campos[k] == null ? '' : campos[k])); });
-    const forma = acharForma_(apres, '{{ASSINATURA_ALUNO}}');
-    if (!forma) throw new Error('Campo {{ASSINATURA_ALUNO}} não encontrado no modelo do certificado.');
-    forma.replaceWithImage(assinaturaBlob); // encaixa na caixa, sem distorcer
     apres.saveAndClose();
     return pasta.createFile(copia.getAs(MimeType.PDF).setName(nomeArq));
   } finally {
@@ -483,27 +492,27 @@ function registrarHash_(participanteId, arquivoPdf) {
   }
 }
 
-function acharForma_(apres, texto) {
+// Todas as caixas cujo texto é exatamente `texto` (inclusive dentro de grupos).
+function acharFormas_(apres, texto) {
+  const achadas = [];
   function procurar(elementos) {
-    for (let i = 0; i < elementos.length; i++) {
-      const el = elementos[i];
+    elementos.forEach(function (el) {
       const tipo = el.getPageElementType();
       if (tipo === SlidesApp.PageElementType.SHAPE) {
-        const forma = el.asShape();
-        if (forma.getText().asString().trim() === texto) return forma;
+        if (el.asShape().getText().asString().trim() === texto) achadas.push(el.asShape());
       } else if (tipo === SlidesApp.PageElementType.GROUP) {
-        const achou = procurar(el.asGroup().getChildren());
-        if (achou) return achou;
+        procurar(el.asGroup().getChildren());
       }
-    }
-    return null;
+    });
   }
-  const slides = apres.getSlides();
-  for (let i = 0; i < slides.length; i++) {
-    const achou = procurar(slides[i].getPageElements());
-    if (achou) return achou;
-  }
-  return null;
+  apres.getSlides().forEach(function (sl) { procurar(sl.getPageElements()); });
+  return achadas;
+}
+
+const MESES_ = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+function dataExtenso_(iso) {
+  const p = String(iso).slice(0, 10).split('-');
+  return Number(p[2]) + ' de ' + MESES_[Number(p[1]) - 1] + ' de ' + p[0];
 }
 
 function enviarEmail_(c, pastaCert, dataBR) {
@@ -623,8 +632,10 @@ function testarCertificado() {
   const campos = {
     NOME: 'PEDRO HENRIQUE MAGALHÃES DE ALBUQUERQUE CAVALCANTE NETO', CPF: '529.982.247-25',
     MARCA: 'GENIE / JLG / SKYJACK', MODELO: '3219 / GS-1930 / E450AJ',
-    VALIDADE: somarAnos_(hoje, ANOS_VALIDADE), CIDADE: 'FORTALEZA - CE', LOCAL: 'FORTALEZA - CE',
-    DATA: hoje.split('-').reverse().join('/'), CODIGO: '3F9A-12BC-7E04', LINK_VERIFICACAO: URL_VERIFICACAO + '3F9A12BC7E04'
+    VALIDADE: somarAnos_(hoje, ANOS_VALIDADE), CIDADE: 'FORTALEZA - CE', LOCAL: 'Pátio da obra — FORTALEZA/CE',
+    DATA: hoje.split('-').reverse().join('/'), DATA_EXTENSO: dataExtenso_(hoje), INSTRUTOR: 'JOAQUIM LUIZ DE OLIVEIRA NETO',
+    CLIENTE: 'CLIENTE DE TESTE', EMITIDO_EM: hoje.split('-').reverse().join('/'),
+    CODIGO: '3F9A-12BC-7E04', LINK_VERIFICACAO: URL_VERIFICACAO + '3F9A12BC7E04'
   };
   const pdf = gerarCertificadoPdf_(campos, assinatura, raiz, 'TESTE - Certificado de exemplo.pdf', qrCode_(URL_VERIFICACAO + '3F9A12BC7E04'));
   Logger.log('Certificado de exemplo: ' + pdf.getUrl());
